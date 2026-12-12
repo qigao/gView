@@ -29,12 +29,14 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
         bool _uploaded = false;
 
         void upload();
+        void upload_sparse(int populated_rows);
         void upload_update();
         void upload_rows(int y, int height);
         void bind(GLuint texture_unit);
 
     private:
         void init_format();
+        void configure_texture_parameters();
     };
 
 } // namespace GCANVAS_GL_PROFILE_NAMESPACE

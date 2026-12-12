@@ -39,7 +39,6 @@ namespace gcanvas
         unsigned int atlas_height = 0;
         unsigned int components = 4;
         std::unique_ptr<detail::FontAtlasPacker> packer;
-        std::vector<unsigned char> atlas_pixels;
         std::unordered_set<char32_t> missing_codepoints;
         bool atlas_dirty = false;
         unsigned int dirty_y_min = std::numeric_limits<unsigned int>::max();
@@ -137,10 +136,9 @@ namespace gcanvas
 
     void Font::sync_atlas_image_pixels() const
     {
-        if (_dynamic != nullptr && _texture_atlas != nullptr && _dynamic->atlas_dirty)
+        if (_dynamic != nullptr && _texture_atlas != nullptr && !_texture_atlas->_pixels.empty())
         {
-            _texture_atlas->assign_pixels(_dynamic->atlas_pixels.data(),
-                                          _dynamic->atlas_pixels.size());
+            _texture_atlas->_data = _texture_atlas->_pixels.data();
         }
     }
 
@@ -161,6 +159,17 @@ namespace gcanvas
         if (_characters.find(codepoint) != _characters.end())
             return false;
         if (_dynamic->missing_codepoints.find(codepoint) != _dynamic->missing_codepoints.end())
+            return false;
+
+        const std::size_t expected_atlas_bytes =
+            static_cast<std::size_t>(_dynamic->atlas_width) * _dynamic->atlas_height *
+            _dynamic->components;
+        unsigned char* atlas_data =
+            (_texture_atlas != nullptr &&
+             _texture_atlas->_pixels.size() == expected_atlas_bytes)
+                ? _texture_atlas->_pixels.data()
+                : nullptr;
+        if (atlas_data == nullptr)
             return false;
 
         FT_Face face = _dynamic->ft_face;
@@ -211,7 +220,7 @@ namespace gcanvas
                         (static_cast<std::size_t>(origin.y + row) * tex_w + origin.x) * 4U;
                     const std::size_t src_off =
                         static_cast<std::size_t>(row) * msdf.width * 4U;
-                    std::memcpy(_dynamic->atlas_pixels.data() + dst_off,
+                    std::memcpy(atlas_data + dst_off,
                                 msdf.rgba.data() + src_off,
                                 static_cast<std::size_t>(msdf.width) * 4U);
                 }
@@ -281,10 +290,10 @@ namespace gcanvas
                         const std::size_t src =
                             static_cast<std::size_t>(row) * static_cast<std::size_t>(bmp->pitch) +
                             static_cast<std::size_t>(col) * 4U;
-                        _dynamic->atlas_pixels[dst + 0] = bmp->buffer[src + 2];
-                        _dynamic->atlas_pixels[dst + 1] = bmp->buffer[src + 1];
-                        _dynamic->atlas_pixels[dst + 2] = bmp->buffer[src + 0];
-                        _dynamic->atlas_pixels[dst + 3] = bmp->buffer[src + 3];
+                        atlas_data[dst + 0] = bmp->buffer[src + 2];
+                        atlas_data[dst + 1] = bmp->buffer[src + 1];
+                        atlas_data[dst + 2] = bmp->buffer[src + 0];
+                        atlas_data[dst + 3] = bmp->buffer[src + 3];
                     }
                 }
             }
@@ -298,10 +307,10 @@ namespace gcanvas
                         const std::size_t x = static_cast<std::size_t>(origin.x + col);
                         const unsigned char p = bmp->buffer[row * bmp->pitch + col];
                         const std::size_t dst = (y * tex_w + x) * 4U;
-                        _dynamic->atlas_pixels[dst + 0] = p;
-                        _dynamic->atlas_pixels[dst + 1] = p;
-                        _dynamic->atlas_pixels[dst + 2] = p;
-                        _dynamic->atlas_pixels[dst + 3] = p;
+                        atlas_data[dst + 0] = p;
+                        atlas_data[dst + 1] = p;
+                        atlas_data[dst + 2] = p;
+                        atlas_data[dst + 3] = p;
                     }
                 }
             }
@@ -313,7 +322,7 @@ namespace gcanvas
                     for (unsigned int col = 0; col < bmp->width; ++col)
                     {
                         const std::size_t x = static_cast<std::size_t>(origin.x + col);
-                        _dynamic->atlas_pixels[y * tex_w + x] =
+                        atlas_data[y * tex_w + x] =
                             bmp->buffer[row * bmp->pitch + col];
                     }
                 }
@@ -526,8 +535,15 @@ namespace gcanvas
         dyn->atlas_width = atlas_side;
         dyn->atlas_height = atlas_side;
         dyn->packer = std::make_unique<detail::FontAtlasPacker>(atlas_side, atlas_side);
-        dyn->atlas_pixels.assign(
-            static_cast<std::size_t>(atlas_side) * atlas_side * dyn->components, 0);
+        const std::size_t atlas_bytes =
+            static_cast<std::size_t>(atlas_side) * atlas_side * dyn->components;
+        std::vector<unsigned char> empty_atlas(atlas_bytes, 0);
+        auto atlas = create_atlas(static_cast<int>(atlas_side),
+                                  static_cast<int>(atlas_side),
+                                  static_cast<int>(dyn->components),
+                                  empty_atlas.data());
+        empty_atlas.clear();
+        empty_atlas.shrink_to_fit();
 
         _name.swap(name);
         _characters.clear();
@@ -537,23 +553,13 @@ namespace gcanvas
         _is_color_font = is_color_font;
         _is_msdf = use_msdf;
         _msdf_px_range = use_msdf ? kMsdfPxRange : 0.0f;
+        _texture_atlas = std::move(atlas);
         _dynamic = std::move(dyn);
 
-        // Pre-warm printable ASCII + .notdef so startup is fast (<15ms) and common
-        // UI text renders on frame 1 without mid-frame atlas updates; CJK and extra
-        // Unicode symbols are realized lazily on demand.
+        // Realize only .notdef during font load; printable ASCII and all other
+        // Unicode glyphs are generated lazily on first measurement or draw call.
+        // Leave dirty rows intact so backend upload() can transfer only populated rows.
         (void)ensure_glyph(0);
-        for (char32_t cp = 0x20; cp <= 0x7E; ++cp)
-        {
-            (void)ensure_glyph(cp);
-        }
-
-        auto atlas = create_atlas(static_cast<int>(_dynamic->atlas_width),
-                                  static_cast<int>(_dynamic->atlas_height),
-                                  static_cast<int>(_dynamic->components),
-                                  _dynamic->atlas_pixels.data());
-        _texture_atlas = std::move(atlas);
-        clear_dirty_atlas();
     }
 
     void Font::release_atlas_pixels() noexcept
@@ -564,6 +570,7 @@ namespace gcanvas
 
     int Font::fit_one_substring(std::u32string text, int width, int font_size) const
     {
+        ensure_glyphs(text);
         int character_index = 0;
         int last_word_index = 0;
         float x = 0;

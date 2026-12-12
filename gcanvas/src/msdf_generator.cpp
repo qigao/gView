@@ -415,53 +415,55 @@ struct EdgeSegment
     }
 
     // Horizontal ray-crossing winding delta for ray (origin.x .. +inf, origin.y).
-    int scanline_winding(const Vec2d& origin) const
+    // Collects all (x_cross, delta_w) intersections at a fixed scanline y.
+    struct RowCrossing
+    {
+        double x = 0.0;
+        int delta = 0;
+    };
+
+    void collect_row_crossings(double py, std::vector<RowCrossing>& out) const
     {
         if (kind == EdgeKind::Linear)
         {
-            const double y0 = p[0].y - origin.y;
-            const double y1 = p[1].y - origin.y;
+            const double y0 = p[0].y - py;
+            const double y1 = p[1].y - py;
             if ((y0 <= 0.0 && y1 > 0.0) || (y1 <= 0.0 && y0 > 0.0))
             {
                 const double t = -y0 / (y1 - y0);
                 const double x = p[0].x + (p[1].x - p[0].x) * t;
-                if (x > origin.x)
-                    return (y1 > y0) ? 1 : -1;
+                out.push_back({x, (y1 > y0) ? 1 : -1});
             }
-            return 0;
+            return;
         }
         if (kind == EdgeKind::Quadratic)
         {
             const double a = p[0].y - 2.0 * p[1].y + p[2].y;
             const double b = 2.0 * (p[1].y - p[0].y);
-            const double c = p[0].y - origin.y;
+            const double c = p[0].y - py;
             double roots[2]{};
             const int n = solve_quadratic(roots, a, b, c);
-            int w = 0;
             for (int i = 0; i < n; ++i)
             {
                 const double t = roots[i];
                 if (t < 0.0 || t > 1.0)
                     continue;
-                // Half-open endpoint convention to avoid double-counting shared vertices
                 const Vec2d dir = direction(t);
                 if (std::fabs(dir.y) <= kEpsilon)
                     continue;
                 if ((t == 0.0 && dir.y < 0.0) || (t == 1.0 && dir.y > 0.0))
                     continue;
-                if (point(t).x > origin.x)
-                    w += (dir.y > 0.0) ? 1 : -1;
+                out.push_back({point(t).x, (dir.y > 0.0) ? 1 : -1});
             }
-            return w;
+            return;
         }
         // Cubic
         const double a = -p[0].y + 3.0 * p[1].y - 3.0 * p[2].y + p[3].y;
         const double b = 3.0 * (p[0].y - 2.0 * p[1].y + p[2].y);
         const double c = 3.0 * (p[1].y - p[0].y);
-        const double d = p[0].y - origin.y;
+        const double d = p[0].y - py;
         double roots[3]{};
         const int n = solve_cubic(roots, a, b, c, d);
-        int w = 0;
         for (int i = 0; i < n; ++i)
         {
             const double t = roots[i];
@@ -472,10 +474,8 @@ struct EdgeSegment
                 continue;
             if ((t == 0.0 && dir.y < 0.0) || (t == 1.0 && dir.y > 0.0))
                 continue;
-            if (point(t).x > origin.x)
-                w += (dir.y > 0.0) ? 1 : -1;
+            out.push_back({point(t).x, (dir.y > 0.0) ? 1 : -1});
         }
-        return w;
     }
 };
 
@@ -757,6 +757,40 @@ bool generate_mtsdf_from_outline(const FT_Outline* outline,
     const unsigned int height = static_cast<unsigned int>(height_i);
     const double range = std::max(1.0, static_cast<double>(px_range));
 
+    struct PreparedEdge
+    {
+        const EdgeSegment* edge = nullptr;
+        double min_x = 0.0;
+        double max_x = 0.0;
+        double min_y = 0.0;
+        double max_y = 0.0;
+        EdgeColor color = COLOR_WHITE;
+    };
+
+    std::vector<PreparedEdge> prepared_edges;
+    for (const auto& contour : shape.contours)
+    {
+        for (const auto& edge : contour.edges)
+        {
+            const int npts = (edge.kind == EdgeKind::Linear)      ? 2
+                             : (edge.kind == EdgeKind::Quadratic) ? 3
+                                                                  : 4;
+            PreparedEdge pe{};
+            pe.edge = &edge;
+            pe.color = edge.color;
+            pe.min_x = pe.max_x = edge.p[0].x;
+            pe.min_y = pe.max_y = edge.p[0].y;
+            for (int k = 1; k < npts; ++k)
+            {
+                if (edge.p[k].x < pe.min_x) pe.min_x = edge.p[k].x;
+                if (edge.p[k].x > pe.max_x) pe.max_x = edge.p[k].x;
+                if (edge.p[k].y < pe.min_y) pe.min_y = edge.p[k].y;
+                if (edge.p[k].y > pe.max_y) pe.max_y = edge.p[k].y;
+            }
+            prepared_edges.push_back(pe);
+        }
+    }
+
     struct PixelSd
     {
         double r = 0.0;
@@ -765,14 +799,30 @@ bool generate_mtsdf_from_outline(const FT_Outline* outline,
         double a = 0.0; // true SDF
     };
     std::vector<PixelSd> grid(static_cast<std::size_t>(width) * height);
+    std::vector<EdgeSegment::RowCrossing> row_crossings;
+    row_crossings.reserve(16);
 
     for (unsigned int row = 0; row < height; ++row)
     {
         const double py = max_y - (static_cast<double>(row) + 0.5);
+        row_crossings.clear();
+        for (const auto& pe : prepared_edges)
+        {
+            if (py >= pe.min_y - kEpsilon && py <= pe.max_y + kEpsilon)
+                pe.edge->collect_row_crossings(py, row_crossings);
+        }
+
         for (unsigned int col = 0; col < width; ++col)
         {
             const double px = min_x + (static_cast<double>(col) + 0.5);
             const Vec2d p{px, py};
+
+            int winding = 0;
+            for (const auto& crossing : row_crossings)
+            {
+                if (crossing.x > px)
+                    winding += crossing.delta;
+            }
 
             struct ChannelBest
             {
@@ -781,32 +831,49 @@ bool generate_mtsdf_from_outline(const FT_Outline* outline,
                 double param = 0.0;
             };
             ChannelBest r_best{}, g_best{}, b_best{}, true_best{};
-            int winding = 0;
 
-            for (const auto& contour : shape.contours)
+            for (const auto& pe : prepared_edges)
             {
-                for (const auto& edge : contour.edges)
-                {
-                    winding += edge.scanline_winding(p);
+                // Exact convex-hull AABB distance pruning: every point on a Bezier
+                // segment lies inside its control-point bounding box, so if the
+                // box is strictly farther than the worst relevant channel's best
+                // distance, this edge cannot improve any channel.
+                double worst = std::fabs(true_best.sd.distance);
+                if (pe.color & COLOR_RED)
+                    worst = (std::max)(worst, std::fabs(r_best.sd.distance));
+                if (pe.color & COLOR_GREEN)
+                    worst = (std::max)(worst, std::fabs(g_best.sd.distance));
+                if (pe.color & COLOR_BLUE)
+                    worst = (std::max)(worst, std::fabs(b_best.sd.distance));
 
-                    double param = 0.0;
-                    const SignedDistance sd = edge.signed_distance(p, param);
-                    if (sd.is_closer_than(true_best.sd))
-                    {
-                        true_best = {sd, &edge, param};
-                    }
-                    if ((edge.color & COLOR_RED) && sd.is_closer_than(r_best.sd))
-                    {
-                        r_best = {sd, &edge, param};
-                    }
-                    if ((edge.color & COLOR_GREEN) && sd.is_closer_than(g_best.sd))
-                    {
-                        g_best = {sd, &edge, param};
-                    }
-                    if ((edge.color & COLOR_BLUE) && sd.is_closer_than(b_best.sd))
-                    {
-                        b_best = {sd, &edge, param};
-                    }
+                if (worst < 1.0e100)
+                {
+                    const double dx = (px < pe.min_x) ? (pe.min_x - px)
+                                      : (px > pe.max_x ? (px - pe.max_x) : 0.0);
+                    const double dy = (py < pe.min_y) ? (pe.min_y - py)
+                                      : (py > pe.max_y ? (py - pe.max_y) : 0.0);
+                    const double limit = worst + 1.0e-7;
+                    if (dx * dx + dy * dy > limit * limit)
+                        continue;
+                }
+
+                double param = 0.0;
+                const SignedDistance sd = pe.edge->signed_distance(p, param);
+                if (sd.is_closer_than(true_best.sd))
+                {
+                    true_best = {sd, pe.edge, param};
+                }
+                if ((pe.color & COLOR_RED) && sd.is_closer_than(r_best.sd))
+                {
+                    r_best = {sd, pe.edge, param};
+                }
+                if ((pe.color & COLOR_GREEN) && sd.is_closer_than(g_best.sd))
+                {
+                    g_best = {sd, pe.edge, param};
+                }
+                if ((pe.color & COLOR_BLUE) && sd.is_closer_than(b_best.sd))
+                {
+                    b_best = {sd, pe.edge, param};
                 }
             }
 

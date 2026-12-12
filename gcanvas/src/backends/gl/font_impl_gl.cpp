@@ -29,9 +29,17 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
         if (!_loaded)
             return;
 
+        int dirty_y = 0;
+        int dirty_h = 0;
+        const bool has_rows = dirty_atlas_rows(dirty_y, dirty_h);
         sync_atlas_image_pixels();
         auto* iiv = static_cast<ImageImplGl*>(_texture_atlas.get());
-        iiv->upload();
+        if (has_rows)
+            iiv->upload_sparse(dirty_y + dirty_h + 1);
+        else if (get_characters().size() <= 1)
+            iiv->upload_sparse(0);
+        else
+            iiv->upload();
         release_atlas_pixels();
         clear_dirty_atlas();
 
@@ -56,7 +64,7 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
         sync_atlas_image_pixels();
         auto* iiv = static_cast<ImageImplGl*>(_texture_atlas.get());
         if (has_rows)
-            iiv->upload_rows(dirty_y, dirty_h);
+            iiv->upload_rows(dirty_y, dirty_h + 1);
         else
             iiv->upload_update();
         clear_dirty_atlas();

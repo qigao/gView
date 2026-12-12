@@ -119,18 +119,8 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
         }
     }
 
-    void ImageImplGl::upload()
+    void ImageImplGl::configure_texture_parameters()
     {
-        if (_data == nullptr)
-            return;
-
-        glGenTextures(1, &_image);
-        const TextureBindingScope binding(_image);
-
-        const PixelUnpackScope unpack;
-        glTexImage2D(GL_TEXTURE_2D, 0, _internal_format, _width, _height, 0, _type,
-                     GL_UNSIGNED_BYTE, _data);
-
         if (_imageConfig.channel_mapping == ImageChannelMapping::CoverageR8)
         {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_ONE);
@@ -141,8 +131,7 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        
-        
+
         if (_mipLevels > 1)
         {
             switch (_imageConfig.imagefiltering)
@@ -173,9 +162,51 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
                 glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
                 break;
             }
-        }      
+        }
+    }
 
-        
+    void ImageImplGl::upload()
+    {
+        if (_data == nullptr)
+            return;
+
+        glGenTextures(1, &_image);
+        const TextureBindingScope binding(_image);
+
+        const PixelUnpackScope unpack;
+        glTexImage2D(GL_TEXTURE_2D, 0, _internal_format, _width, _height, 0, _type,
+                     GL_UNSIGNED_BYTE, _data);
+
+        configure_texture_parameters();
+
+        _uploaded = true;
+    }
+
+    void ImageImplGl::upload_sparse(int populated_rows)
+    {
+        if (_data == nullptr)
+            return;
+        if (_mipLevels > 1 || populated_rows >= _height)
+        {
+            upload();
+            return;
+        }
+
+        glGenTextures(1, &_image);
+        const TextureBindingScope binding(_image);
+
+        const PixelUnpackScope unpack;
+        glTexImage2D(GL_TEXTURE_2D, 0, _internal_format, _width, _height, 0, _type,
+                     GL_UNSIGNED_BYTE, nullptr);
+        if (populated_rows > 0)
+        {
+            const int clamped_rows = (std::min)(populated_rows, _height);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, _width, clamped_rows, _type,
+                            GL_UNSIGNED_BYTE, _data);
+        }
+
+        configure_texture_parameters();
+
         _uploaded = true;
     }
 
