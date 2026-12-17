@@ -31,7 +31,7 @@
     "gcanvas_opengl": {
       "kind": "static",
       "install": { "packageDeps": true },
-      "when": { "config": ["release", "sdk"], "features": ["desktop"] },
+      "when": { "config": ["release", "sdk"], "features": ["desktop", "opengl"] },
       "sources": { "files": [
         "src/backends/gl/context_impl_gl.cpp",
         "src/backends/gl/font_impl_gl.cpp",
@@ -119,10 +119,9 @@
       "install": { "packageDeps": true },
       "when": { "os": ["windows", "linux", "macos"], "config": ["release", "sdk"], "features": ["desktop"] },
       "sources": { "files": ["src/event.cpp", "src/window_impl.cpp"] },
-      "public": { "deps": ["gcanvas_core", "gcanvas_opengl"] },
+      "public": { "deps": ["gcanvas_core"] },
       "private": {
         "includeDirs": ["src"],
-        "defines": { "GCANVAS_HAS_OPENGL": "1" },
         "deps": ["gcanvas_glfw", "gcanvas_stb"]
       },
       "variants": [
@@ -144,6 +143,11 @@
           "private": { "defines": { "GCANVAS_HAS_X11": "1" }, "libs": ["X11", "xkbcommon"] }
         },
         {
+          "when": { "features": ["opengl"] },
+          "public": { "deps": ["gcanvas_opengl"] },
+          "private": { "defines": { "GCANVAS_HAS_OPENGL": "1" } }
+        },
+        {
           "when": { "config": ["release", "sdk"], "features": ["vulkan"] },
           "public": { "deps": ["gcanvas_vulkan"] },
           "private": { "defines": { "GCANVAS_HAS_VULKAN": "1" } }
@@ -157,7 +161,7 @@
       "public": { "deps": ["gcanvas_core"] },
       "variants": [
         {
-          "when": { "config": ["release", "sdk"], "features": ["desktop"] },
+          "when": { "config": ["release", "sdk"], "features": ["desktop", "opengl"] },
           "public": { "deps": ["gcanvas_opengl"] }
         },
         {

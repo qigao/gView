@@ -2,7 +2,7 @@
 
 #if defined(GCANVAS_ENABLE_SHADER_RUNTIME)
 
-#include <nlohmann/json.hpp>
+#include "shader_json.hpp"
 #include <picosha2.h>
 
 #include <algorithm>
@@ -17,7 +17,7 @@ namespace gcanvas
 namespace
 {
 
-using Json = nlohmann::json;
+using gcanvas::shader::Json;
 constexpr std::size_t kTargetCount = 3;
 constexpr std::size_t kMaxShaderPayloadBytes = 16U * 1024U * 1024U;
 constexpr std::size_t kSha256Digits = 64;
@@ -73,7 +73,7 @@ void require_string(const Json& object, const char* key, const char* expected,
                     const char* message)
 {
     const auto found = object.find(key);
-    require(found != object.end() && found->is_string() && found->get<std::string>() == expected,
+    require(found != nullptr && found->is_string() && found->get<std::string>() == expected,
             message);
 }
 
@@ -152,7 +152,7 @@ void validate_payload(const Json& artifacts, const std::string& build_key,
     require(!bytes.empty() && bytes.size() <= kMaxShaderPayloadBytes,
             "shader payload is empty or exceeds the runtime byte limit");
     const auto found = artifacts.find(name);
-    require(found != artifacts.end(), "shader manifest is missing a runtime payload");
+    require(found != nullptr, "shader manifest is missing a runtime payload");
     exact_keys(*found, {"path", "sha256", "bytes"}, "shader payload metadata is incomplete");
     const auto& metadata = *found;
     require(metadata.at("path").is_string() &&
@@ -271,7 +271,7 @@ ShaderAsset ShaderAsset::from_memory(std::string_view manifest, ShaderPayloads p
                 {"essl300", artifacts.at("fragment.essl300").at("sha256")}}}};
         candidate->content_identity = digest(runtime_content.dump());
     }
-    catch (const Json::exception&)
+    catch (const Json::Error&)
     {
         throw std::invalid_argument("shader asset has invalid artifact/contract metadata");
     }

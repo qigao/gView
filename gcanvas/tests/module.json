@@ -39,7 +39,7 @@
         "deps": [
           "tinytest",
           "gcanvas_shader_runtime",
-          "gcanvas_shader_json",
+          "json_parser",
           "gcanvas_shader_sha"
         ]
       },
@@ -86,10 +86,13 @@
       },
       "sources": { "files": ["backend_link_test.cpp"] },
       "private": {
-        "deps": ["tinytest", "gcanvas_window"],
-        "defines": { "GCANVAS_TEST_OPENGL": "1" }
+        "deps": ["tinytest", "gcanvas_window"]
       },
       "variants": [
+        {
+          "when": { "features": ["opengl"] },
+          "private": { "deps": ["gcanvas_glad"], "defines": { "GCANVAS_TEST_OPENGL": "1" } }
+        },
         {
           "when": { "features": ["vulkan"] },
           "private": { "defines": { "GCANVAS_TEST_VULKAN": "1" } }
@@ -119,8 +122,7 @@
       "sources": { "files": ["gpu_smoke_test.cpp"] },
       "private": {
         "includeDirs": ["../src"],
-        "deps": ["tinytest", "gcanvas_window", "gcanvas_glfw", "gcanvas_glad"],
-        "defines": { "GCANVAS_TEST_OPENGL": "1" }
+        "deps": ["tinytest", "gcanvas_window", "gcanvas_glfw"]
       },
       "variants": [
         {
@@ -129,6 +131,10 @@
             "defines": { "GCANVAS_HAS_X11": "1" },
             "libs": ["X11", "xkbcommon"]
           }
+        },
+        {
+          "when": { "features": ["opengl"] },
+          "private": { "deps": ["gcanvas_glad"], "defines": { "GCANVAS_TEST_OPENGL": "1" } }
         },
         {
           "when": { "features": ["vulkan"] },
@@ -145,7 +151,7 @@
       "when": {
         "os": ["windows", "linux"],
         "config": ["release"],
-        "features": ["gpu-test", "desktop"]
+        "features": ["gpu-test", "desktop", "opengl"]
       },
       "test": {
         "program": "${artifact:gcanvas_gpu_test}",

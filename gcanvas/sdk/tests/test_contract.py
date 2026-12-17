@@ -26,8 +26,9 @@ class SdkContractTests(unittest.TestCase):
         for profile in contract.PROFILES:
             with self.subTest(profile=profile):
                 targets = set(contract.sdk_targets(profile))
+                self.assertTrue(targets.isdisjoint({"gcanvas_opengl", "gcanvas_glad"}))
                 self.assertTrue({
-                    "gcanvas", "gcanvas_core", "gcanvas_opengl", "gcanvas_vulkan",
+                    "gcanvas", "gcanvas_core", "gcanvas_vulkan",
                     "gcanvas_svg", "gcanvas_window", "gcanvas_font_discovery",
                     "graphlayout", "tango", "tango_test_headers",
                 }.issubset(targets))
@@ -45,6 +46,20 @@ class SdkContractTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(SystemExit):
                 contract.verify_package_identity(
                     {**package, field: wrong}, "gcanvas_core", "0.0.4", profile)
+
+    def test_window_rejects_missing_vulkan_and_transitive_opengl(self):
+        package = dict(name="gcanvas_window", version=contract.project_version(), os="windows",
+                       arch="x64", abi="mingw", config="sdk")
+        def verify(*libs):
+            contract.verify_package_identity(
+                {**package, "public": {"libs": list(libs)}}, package["name"],
+                package["version"], "windows-llvm-mingw-x64")
+
+        verify("libgcanvas_vulkan.a", "glfw3dll")
+        for libs in [(), ("libgcanvas_vulkan.a", "libglad.a"),
+                     ("libgcanvas_vulkan.a", "libgcanvas_opengl.a")]:
+            with self.subTest(libs=libs), self.assertRaises(SystemExit):
+                verify(*libs)
 
     def test_package_identity_in_lf_and_crlf_records(self):
         triplet = "qigao-x64-windows-llvm-mingw"

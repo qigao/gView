@@ -10,7 +10,7 @@
 #include "shaders/generated/gaussian5_assets.inc"
 #include "shaders/generated/gaussian17_assets.inc"
 
-#include <nlohmann/json.hpp>
+#include "../src/shader_json.hpp"
 #include <picosha2.h>
 
 #include <algorithm>
@@ -27,7 +27,7 @@ namespace
 
 using namespace gcanvas;
 namespace model = gcanvas::shader;
-using Json = nlohmann::json;
+using gcanvas::shader::Json;
 
 #define CHECK_RUNTIME(expression) \
     do { if (!(expression)) check(false, "%s", (std::string(\
@@ -187,7 +187,7 @@ void check_asset_input_lifetime_and_validation()
     const auto original_gl = std::string(asset.payload(model::Target::OpenGL410));
     const auto descriptor = &asset.parameter_schema();
     const auto copied = asset;
-    input.manifest.clear();
+    input.manifest = Json::object();
     for (auto& payload : input.payloads) payload.assign(17, 'x');
     CHECK_RUNTIME(copied.payload(model::Target::OpenGL410) == original_gl);
     CHECK_RUNTIME(&copied.parameter_schema() == descriptor);
@@ -240,8 +240,8 @@ void check_asset_input_lifetime_and_validation()
     another_host.manifest["provenance"]["runtime_test_host"] = "different";
     const auto key = picosha2::hash256_hex_string(another_host.manifest.at("provenance").dump());
     another_host.manifest["build_key"] = key;
-    for (auto& item : another_host.manifest["artifacts"].items())
-        item.value()["path"] = "generations/" + key + "/" + item.key();
+    for (auto& [name, item] : another_host.manifest["artifacts"].members())
+        item["path"] = "generations/" + key + "/" + name;
     CHECK_RUNTIME(another_host.load().identity() == builtin.identity());
 }
 

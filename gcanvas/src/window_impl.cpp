@@ -1113,6 +1113,7 @@ namespace gcanvas
         {
             glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         }
+#ifdef GCANVAS_HAS_OPENGL
         else
         {
             glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
@@ -1124,6 +1125,7 @@ namespace gcanvas
             glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
 #endif
         }
+#endif
         glfwWindowHint(GLFW_DECORATED, config.decorated);
         glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, config.transparent);
         glfwWindowHint(GLFW_RESIZABLE, config.resizeable);
@@ -1141,10 +1143,12 @@ namespace gcanvas
         release_pointer_capture_on_window_loss(this);
         if (_context != nullptr)
         {
+#ifdef GCANVAS_HAS_OPENGL
             if (_backend == Backend::OpenGL)
             {
                 glfwMakeContextCurrent(_glfw_window);
             }
+#endif
             _context.reset();
         }
 
@@ -1297,17 +1301,21 @@ namespace gcanvas
             set_position(config.position_x, config.position_y);
         }
 
+#ifdef GCANVAS_HAS_OPENGL
         if (_backend == Backend::OpenGL)
         {
             glfwMakeContextCurrent(_glfw_window);
         }
+#endif
         refresh_window_metrics();
 
         _vsync = config.vsync;
+#ifdef GCANVAS_HAS_OPENGL
         if (_backend == Backend::OpenGL)
         {
             glfwSwapInterval(_vsync ? 1 : 0);
         }
+#endif
 
         //_x_scale = config.x_scale;
         //_y_scale = config.y_scale;

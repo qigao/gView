@@ -6,7 +6,7 @@
 #include <core/process.h>
 #include <file/fs.h>
 #include <gcanvas/shader_model.hpp>
-#include <nlohmann/json.hpp>
+#include "../../gcanvas/src/shader_json.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,7 +28,7 @@ namespace
 {
 namespace fs = std::filesystem;
 namespace model = gcanvas::shader;
-using Json = nlohmann::json;
+using gcanvas::shader::Json;
 using gcanvas::shaderc::hash_file;
 using gcanvas::shaderc::sha256;
 constexpr std::size_t kMaxSourceBytes = 16U * 1024U * 1024U;
@@ -73,17 +73,8 @@ void write_file(const fs::path& path, std::string_view bytes)
 
 Json parse_json(std::string_view bytes, const char* context)
 {
-    std::vector<std::set<std::string>> keys;
-    const auto callback = [&](int depth, Json::parse_event_t event, Json& value) {
-        require(depth <= 32, std::string(context) + ": nesting exceeds 32");
-        if (event == Json::parse_event_t::object_start) keys.emplace_back();
-        if (event == Json::parse_event_t::key)
-            require(keys.back().insert(value.get<std::string>()).second,
-                    std::string(context) + ": duplicate JSON key " + value.get<std::string>());
-        if (event == Json::parse_event_t::object_end) keys.pop_back();
-        return true;
-    };
-    return Json::parse(bytes.begin(), bytes.end(), callback);
+    try { return Json::parse(bytes); }
+    catch (const Json::Error& e) { throw std::runtime_error(std::string(context) + ": " + e.what()); }
 }
 
 void exact_keys(const Json& value, std::initializer_list<const char*> expected, const char* context)
@@ -664,7 +655,7 @@ void build_renderer_vertex(const Options& options)
         const auto reflection = parse_json(read_file(stage / (base + ".reflection.json")), "renderer reflection");
         const auto& entries = reflection.at("entryPoints");
         require(reflection.at("version") == "1.1" && entries.size() == 1U &&
-                    entries.front().at("name") == "vertexMain" && entries.front().at("stage") == "vertex",
+                    entries[0].at("name") == "vertexMain" && entries[0].at("stage") == "vertex",
                 "renderer Slang reflection has an invalid entry point");
         artifacts[base + ".reflection.json"] = reflection.dump(2) + "\n";
         fs::remove(stage / (base + ".d"));

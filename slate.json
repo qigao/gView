@@ -1,5 +1,5 @@
 {
-  "version": "0.0.15",
+  "version": "0.0.16",
   "include": ["slates/Platforms.json"],
   "moduleFiles": ["tools/gcanvas-shaderc/module.json", "slates/TestDependencies.json"],
   "modules": ["gcanvas", "layout", "tango"],
@@ -89,7 +89,7 @@
         "runtimeLib": "dynamic"
       }
     },
-    "release": { "inherits": "optimized", "config": "release", "features": ["desktop"] },
+    "release": { "inherits": "optimized", "config": "release", "features": ["desktop", "vulkan"] },
     "release-msvc": {
       "inherits": "release",
       "targetPlatform": "windows-x64",
@@ -107,7 +107,7 @@
     },
     "shader-vulkan-mingw": {
       "inherits": "shader-mingw",
-      "features": ["vulkan", "gpu-test"]
+      "features": ["gpu-test"]
     },
     "shader-compiler": { "inherits": "optimized", "config": "shader-compiler", "features": ["shader"] },
     "shader-compiler-mingw": {
@@ -115,8 +115,8 @@
       "targetPlatform": "windows-x64",
       "toolchain": "llvm-mingw-x64"
     },
-    "sdk": { "inherits": "release", "config": "sdk", "features": ["shader", "svg", "vulkan", "tango"] },
-    "sdk-mingw": { "inherits": "release-mingw", "config": "sdk", "features": ["shader", "svg", "vulkan", "tango"] },
+    "sdk": { "inherits": "release", "config": "sdk", "features": ["shader", "svg", "tango"] },
+    "sdk-mingw": { "inherits": "release-mingw", "config": "sdk", "features": ["shader", "svg", "tango"] },
     "tango": {
       "config": "tango",
       "features": ["tango"],
@@ -141,7 +141,8 @@
       "options": { "sanitizers": "thread" }
     },
     "gpu": { "inherits": "release", "features": ["gpu-test"] },
-    "vulkan": { "inherits": "release", "features": ["vulkan", "gpu-test"] },
+    "vulkan": { "inherits": "gpu" },
+    "opengl": { "inherits": "optimized", "config": "release", "features": ["desktop", "opengl", "gpu-test"] },
     "shader-vulkan": { "inherits": "vulkan", "features": ["shader"] },
     "svg": { "inherits": "optimized", "config": "release", "features": ["svg"] },
     "gles": { "inherits": "optimized", "config": "release", "features": ["gles"] },

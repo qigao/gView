@@ -1,6 +1,6 @@
 {
   "name": "gcanvas-desktop-sdk",
-  "version-semver": "0.0.15",
+  "version-semver": "0.0.16",
   "vcpkg-configuration": {
     "default-registry": {
       "kind": "git",
@@ -19,31 +19,36 @@
     },
     "zlib",
     "stb",
-    { "name": "glfw3", "platform": "!android" },
-    {
-      "name": "glad",
-      "platform": "!android",
-      "features": [
-        "gl-api-43",
-        "extensions"
-      ]
-    },
-    {
-      "name": "glad",
-      "features": [
-        "wgl"
-      ],
-      "platform": "windows"
-    }
+    { "name": "glfw3", "platform": "!android" }
   ],
   "features": {
+    "opengl": {
+      "description": "Optional desktop OpenGL renderer",
+      "dependencies": [
+        {
+          "name": "glad",
+          "platform": "!android",
+          "features": [
+            "gl-api-43",
+            "extensions"
+          ]
+        },
+        {
+          "name": "glad",
+          "features": [
+            "wgl"
+          ],
+          "platform": "windows"
+        }
+      ]
+    },
     "shader": {
       "description": "Shader model and image material runtime",
-      "dependencies": ["nlohmann-json", "picosha2"]
+      "dependencies": ["picosha2"]
     },
     "shader-compiler": {
       "description": "Native offline shader asset compiler",
-      "dependencies": ["nlohmann-json", "picosha2", "spirv-cross", "spirv-tools"]
+      "dependencies": ["picosha2", "spirv-cross", "spirv-tools"]
     },
     "svg": {
       "description": "Optional PlutoSVG adapter",

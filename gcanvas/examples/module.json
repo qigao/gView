@@ -4,12 +4,12 @@
       "kind": "executable",
       "when": { "os": ["windows", "linux", "macos"], "config": ["release"], "features": ["desktop"] },
       "sources": { "files": ["showcase.cpp"] },
-      "private": { "deps": ["gcanvas_window"] }
+      "private": { "deps": ["release_link", "gcanvas_window"] }
     },
     "gcanvas_showcase_opengl": {
       "kind": "header_only",
       "testOnly": true,
-      "when": { "os": ["windows", "linux"], "config": ["release"], "features": ["gpu-test", "desktop"] },
+      "when": { "os": ["windows", "linux"], "config": ["release"], "features": ["gpu-test", "desktop", "opengl"] },
       "test": {
         "program": "${artifact:gcanvas_showcase}",
         "args": ["opengl", "--smoke"],

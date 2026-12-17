@@ -36,7 +36,7 @@ namespace
 
     struct Options
     {
-        gcanvas::Backend backend = gcanvas::Backend::OpenGL;
+        gcanvas::Backend backend = gcanvas::Backend::Vulkan;
         bool smoke = false;
     };
 
@@ -87,7 +87,7 @@ namespace
         canvas.set_fill_color(gcanvas::color(164, 180, 214, 178));
         canvas.set_font_size(15);
         canvas.draw_text(margin + 26.0f, margin + 54.0f,
-                         "one canvas contract  |  OpenGL + Vulkan  |  native GPU composition");
+                         "one canvas contract  |  GPU rendering  |  native GPU composition");
 
         const float card_y = 144.0f;
         const float card_height = (std::max)(180.0f, height - card_y - margin);

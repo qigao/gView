@@ -29,6 +29,39 @@
         }
       ]
     },
+    "json_parser": {
+      "when": { "os": ["windows", "linux", "macos", "android"], "config": ["release", "sdk", "shader-compiler"], "features": ["shader"] },
+      "variants": [
+        {
+          "when": { "os": "android", "arch": "x64" },
+          "provider": { "path": "$root/build/shader-sdk/salts-base-0.1.14-android-x64/share/slate/json_parser/pkg.json" }
+        },
+        {
+          "when": { "os": "windows", "arch": "x64", "driver": "llvm-mingw" },
+          "provider": { "path": "$root/build/desktop-shader-sdk/windows-llvm-mingw-x64/salts-base/share/slate/json_parser/pkg.json" }
+        },
+        {
+          "when": { "os": "windows", "arch": "arm64", "driver": "llvm-mingw" },
+          "provider": { "path": "$root/build/desktop-shader-sdk/windows-llvm-mingw-arm64/salts-base/share/slate/json_parser/pkg.json" }
+        },
+        {
+          "when": { "os": "windows", "arch": "x64", "driver": "msvc" },
+          "provider": { "path": "$root/build/desktop-shader-sdk/windows-msvc-x64/salts-base/share/slate/json_parser/pkg.json" }
+        },
+        {
+          "when": { "os": "linux", "arch": "x64", "driver": "clang" },
+          "provider": { "path": "$root/build/desktop-shader-sdk/linux-clang-x64/salts-base/share/slate/json_parser/pkg.json" }
+        },
+        {
+          "when": { "os": "linux", "arch": "arm64", "driver": "clang" },
+          "provider": { "path": "$root/build/desktop-shader-sdk/linux-clang-arm64/salts-base/share/slate/json_parser/pkg.json" }
+        },
+        {
+          "when": { "os": "macos", "arch": "arm64", "driver": "clang" },
+          "provider": { "path": "$root/build/desktop-shader-sdk/macos-clang-arm64/salts-base/share/slate/json_parser/pkg.json" }
+        }
+      ]
+    },
     "cmeta_cmeta": {
       "when": { "os": ["windows", "linux", "macos"], "config": ["release", "sdk", "shader-compiler"], "features": ["shader"] },
       "variants": [
@@ -100,9 +133,9 @@
       "kind": "static",
       "when": { "config": ["release", "sdk", "shader-compiler"], "features": ["shader"] },
       "install": { "packageDeps": true },
-      "sources": { "files": ["../src/shader_model.cpp"] },
+      "sources": { "files": ["../src/shader_model.cpp", "../src/shader_json.cpp"] },
       "public": { "includeDirs": ["../include"] },
-      "private": { "deps": ["gcanvas_shader_json"] },
+      "private": { "deps": ["json_parser"] },
       "variants": [
         { "when": { "os": ["windows", "linux", "macos"] }, "public": { "deps": ["cmeta_cmeta"] } },
         { "when": { "os": "android" }, "public": { "deps": ["gcanvas_cmeta"] } }
@@ -114,7 +147,7 @@
       "install": { "packageDeps": true },
       "sources": { "files": ["../src/shader_runtime.cpp", "../src/shader_builtins.cpp"] },
       "public": { "deps": ["gcanvas_core", "gcanvas_shader_model"] },
-      "private": { "deps": ["gcanvas_shader_json", "gcanvas_shader_sha"] }
+      "private": { "deps": ["json_parser", "gcanvas_shader_sha"] }
     }
   }
 }

@@ -54,6 +54,13 @@ tui_app_t* tui_app_create(void* model, tui_update_fn update,
     return app;
 }
 
+bool tui_app_set_mouse_update(tui_app_t* app, tui_mouse_update_fn update) {
+    if (!app || !app->async_queue || !tui_async_queue_is_owner(app->async_queue))
+        return false;
+    app->mouse_update = update;
+    return true;
+}
+
 bool tui_app_set_async_update(tui_app_t* app, tui_async_update_fn update) {
     if (!app || !app->async_queue ||
         !tui_async_queue_is_owner(app->async_queue))
@@ -117,6 +124,11 @@ bool tui_app_dispatch_once(tui_app_t *app) {
         tui_event_t event;
         if (!tui_terminal_poll(app->terminal, &event)) break;
         if (event.type == TUI_EVENT_RESIZE) {
+            app->needs_redraw = true;
+            continue;
+        }
+        if (app->mouse_update && tui_event_is_mouse(&event)) {
+            app->running = app->mouse_update(&event, app->model);
             app->needs_redraw = true;
             continue;
         }

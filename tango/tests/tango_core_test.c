@@ -239,6 +239,11 @@ static int test_terminal_input_is_incremental(void) {
     CHECK(event.type == TUI_EVENT_MOUSE_PRESS);
     CHECK(event.key == TUI_KEY_MOUSE_LEFT);
     CHECK(event.x == 11 && event.y == 6);
+    const char modified[] = "\033[<29;12;7m";
+    CHECK(tui_terminal_input_push(terminal, modified, sizeof(modified) - 1u));
+    CHECK(tui_terminal_input_next(terminal, &event));
+    CHECK(event.type == TUI_EVENT_MOUSE_RELEASE && event.key == TUI_KEY_MOUSE_MIDDLE);
+    CHECK(event.mod == (TUI_MOD_SHIFT | TUI_MOD_ALT | TUI_MOD_CTRL));
 
     /* Unknown complete sequences are skipped without hiding later input. */
     CHECK(tui_terminal_input_push(terminal, "\033[999xq", 7u));

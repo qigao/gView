@@ -75,7 +75,7 @@ namespace gcanvas
         /// Uses framebuffer pixels as logical coordinates and disables automatic DPI scaling.
         bool native_pixel_size = false;
 
-        Backend backend = Backend::OpenGL;
+        Backend backend = Backend::Vulkan;
 
         const char* icon_file = nullptr;
     };
@@ -228,7 +228,7 @@ namespace gcanvas
 
         std::unique_ptr<Context> _context;
         bool _vsync = true;
-        Backend _backend = Backend::OpenGL;
+        Backend _backend = Backend::Vulkan;
     };
 
 } // namespace gcanvas

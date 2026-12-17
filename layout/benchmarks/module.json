@@ -4,13 +4,21 @@
       "kind": "executable",
       "when": { "config": "layout-benchmarks" },
       "sources": { "files": ["stress_compare.cpp"] },
-      "private": { "deps": ["graphlayout"] }
+      "private": { "deps": ["graphlayout"] },
+      "variants": [{
+        "when": { "os": "windows", "driver": "llvm-mingw" },
+        "private": { "linkFlags": ["-Wl,--strip-all"] }
+      }]
     },
     "graphlayout_force_compare": {
       "kind": "executable",
       "when": { "config": "layout-benchmarks" },
       "sources": { "files": ["force_compare.cpp"] },
-      "private": { "deps": ["graphlayout"] }
+      "private": { "deps": ["graphlayout"] },
+      "variants": [{
+        "when": { "os": "windows", "driver": "llvm-mingw" },
+        "private": { "linkFlags": ["-Wl,--strip-all"] }
+      }]
     }
   }
 }

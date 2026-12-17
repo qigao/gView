@@ -384,6 +384,9 @@ void            tui_terminal_wait(tui_terminal_t* term, tui_event_t* event);
 
 typedef bool (*tui_update_fn)(int msg, void* model);
 typedef void (*tui_view_fn)(const void* model, tui_buffer_t* buf);
+/* Optional UI-owner handler for pointer events. Its event is borrowed for
+ * the call. Return false to stop the app, just like tui_update_fn. */
+typedef bool (*tui_mouse_update_fn)(const tui_event_t* event, void* model);
 typedef int  (*tui_event_map_fn)(const tui_event_t* event);
 
 /* Called exclusively on the UI owner. Return false to stop the app.
@@ -407,12 +410,15 @@ typedef struct {
     tui_async_update_fn async_update;
     bool                running;
     bool                needs_redraw;
+    tui_mouse_update_fn mouse_update;
 } tui_app_t;
 
 tui_app_t*      tui_app_create(void* model, tui_update_fn update, tui_view_fn view, tui_event_map_fn event_map);
 /* Destroy only on the UI owner, after all producers/post->wake tails join. */
 void            tui_app_destroy(tui_app_t* app);
 void            tui_app_run(tui_app_t* app);
+/* Mouse input goes through event_map as usual when this handler is NULL. */
+bool            tui_app_set_mouse_update(tui_app_t* app, tui_mouse_update_fn update);
 /* Register before starting producers. The returned queue is borrowed until
  * producers have quiesced and tui_app_destroy returns. */
 bool            tui_app_set_async_update(tui_app_t* app, tui_async_update_fn update);

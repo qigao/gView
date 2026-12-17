@@ -191,16 +191,20 @@ namespace gcanvas::detail
                 }
                 return points;
             }();
-            for (int segment = 0; segment < round_join_segments; ++segment)
+            const auto point = [&](int index) {
+                const auto unit = unit_circle[static_cast<std::size_t>(index)];
+                return MeshPoint{center.x + unit.x * radius, center.y + unit.y * radius};
+            };
+            // MeshQuad uses indices 0,1,2 and 1,3,2. Share the middle spoke
+            // so each instance covers two adjacent triangles of the same fan.
+            static_assert(round_join_segments % 2 == 0);
+            auto first = point(0);
+            for (int segment = 0; segment < round_join_segments; segment += 2)
             {
-                const MeshPoint first_unit = unit_circle[static_cast<std::size_t>(segment)];
-                const MeshPoint second_unit =
-                    unit_circle[static_cast<std::size_t>(segment + 1)];
-                const MeshPoint first{center.x + first_unit.x * radius,
-                                      center.y + first_unit.y * radius};
-                const MeshPoint second{center.x + second_unit.x * radius,
-                                       center.y + second_unit.y * radius};
-                append_quad(geometry, triangle(center, first, second), maximum_quads, bounds);
+                const auto last = point(segment + 2);
+                append_quad(geometry, MeshQuad{{first, point(segment + 1), center, last}},
+                            maximum_quads, bounds);
+                first = last;
             }
         }
 
@@ -259,7 +263,7 @@ namespace gcanvas::detail
                     count = capped_add(count, segment_count, maximum_quads);
                     count = capped_add(count,
                                        contour.points.size() *
-                                           static_cast<std::size_t>(round_join_segments),
+                                           static_cast<std::size_t>(round_join_segments / 2),
                                        maximum_quads);
                 }
                 else if (contour.points.size() >= 3U)

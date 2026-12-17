@@ -2,6 +2,7 @@
 #include "gcanvas/path.hpp"
 #include "gcanvas/window.hpp"
 #include "../src/font_atlas_packer.hpp"
+#include "../src/path_tessellator.hpp"
 #include "../src/layer_region_plan.hpp"
 #include "../src/text_glyph_layout.hpp"
 #include <vector>
@@ -395,6 +396,27 @@ void verify_font_atlas_packing()
 } // namespace
 
 suite("gcanvas contract") {
+    it("packs each 16-triangle round cap into eight quads without losing its outer rim") {
+        const auto path = gcanvas::Path::from_svg("M10 10 L30 10");
+        const auto paint = gcanvas::Paint::solid(gcanvas::color(255, 255, 255, 255));
+        // One line segment plus two round caps.
+        const auto mesh = gcanvas::detail::tessellate_path(path, paint, {}, 4.0f, 17, 256);
+        check(mesh.mask_quads.size() == 17U);
+        for (std::size_t i = 1; i < mesh.mask_quads.size(); ++i)
+        {
+            const auto& vertices = mesh.mask_quads[i].vertices;
+            const float x = i <= 8 ? 10.0f : 30.0f;
+            check(vertices[2].x == x && vertices[2].y == 10.0f);
+            for (int j : {0, 1, 3})
+            {
+                const float radius = std::hypot(vertices[j].x - x, vertices[j].y - 10.0f);
+                check(std::abs(radius - 2.0f) < 1e-5f);
+            }
+        }
+        check_throws_as(gcanvas::detail::tessellate_path(path, paint, {}, 4.0f, 16, 256),
+                        std::length_error);
+    }
+
     it("holds the public API contract") {
 
     verify_font_atlas_packing();
@@ -403,7 +425,7 @@ suite("gcanvas contract") {
     check(!(!verify_glyph_placement()));
     gcanvas::WindowConfig config{};
     gcanvas::ResourceLimits limits{};
-    check(!(config.backend != gcanvas::Backend::OpenGL));
+    check(config.backend == gcanvas::Backend::Vulkan);
     check(!(gcanvas::Backend::OpenGL == gcanvas::Backend::OpenGLES ||
         gcanvas::Backend::OpenGL == gcanvas::Backend::Vulkan ||
         gcanvas::Backend::OpenGLES == gcanvas::Backend::Vulkan));

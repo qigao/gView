@@ -131,37 +131,29 @@ bool tui_terminal_input_record(tui_terminal_t* term,
     
     if (record->EventType == MOUSE_EVENT && term->mouse_enabled) {
         const MOUSE_EVENT_RECORD* me = &record->Event.MouseEvent;
+        const DWORD state = me->dwControlKeyState;
+        if (state & SHIFT_PRESSED) event->mod |= TUI_MOD_SHIFT;
+        if (state & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED)) event->mod |= TUI_MOD_CTRL;
+        if (state & (LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED)) event->mod |= TUI_MOD_ALT;
         event->x = me->dwMousePosition.X;
         event->y = me->dwMousePosition.Y;
         
         /* Track button state for press/release detection */
         DWORD* last_button_state = &term->last_mouse_button_state;
         
-        if (me->dwEventFlags == 0) {
+        if (me->dwEventFlags == 0 || me->dwEventFlags == DOUBLE_CLICK) {
             /* Button state changed */
             DWORD pressed = me->dwButtonState & ~(*last_button_state);
             DWORD released = (*last_button_state) & ~me->dwButtonState;
             *last_button_state = me->dwButtonState;
             
-            if (pressed & FROM_LEFT_1ST_BUTTON_PRESSED) {
-                event->type = TUI_EVENT_MOUSE_PRESS;
-                event->key = TUI_KEY_MOUSE_LEFT;
-                return true;
-            } else if (pressed & RIGHTMOST_BUTTON_PRESSED) {
-                event->type = TUI_EVENT_MOUSE_PRESS;
-                event->key = TUI_KEY_MOUSE_RIGHT;
-                return true;
-            } else if (released & FROM_LEFT_1ST_BUTTON_PRESSED) {
-                event->type = TUI_EVENT_MOUSE_RELEASE;
-                event->key = TUI_KEY_MOUSE_LEFT;
-                return true;
-            } else if (released & RIGHTMOST_BUTTON_PRESSED) {
-                event->type = TUI_EVENT_MOUSE_RELEASE;
-                event->key = TUI_KEY_MOUSE_RIGHT;
-                return true;
-            }
-            /* No actual button change, skip this event */
-            return false;
+            const DWORD changed = pressed ? pressed : released;
+            if (changed & FROM_LEFT_1ST_BUTTON_PRESSED) event->key = TUI_KEY_MOUSE_LEFT;
+            else if (changed & FROM_LEFT_2ND_BUTTON_PRESSED) event->key = TUI_KEY_MOUSE_MIDDLE;
+            else if (changed & RIGHTMOST_BUTTON_PRESSED) event->key = TUI_KEY_MOUSE_RIGHT;
+            else return false;
+            event->type = pressed ? TUI_EVENT_MOUSE_PRESS : TUI_EVENT_MOUSE_RELEASE;
+            return true;
         } else if (me->dwEventFlags == MOUSE_MOVED) {
             event->type = TUI_EVENT_MOUSE_MOVE;
             return true;
@@ -270,6 +262,9 @@ static bool parse_sgr_mouse(tui_terminal_t *term, size_t size,
         return false;
     }
 
+    if (btn & 4) event->mod |= TUI_MOD_SHIFT;
+    if (btn & 8) event->mod |= TUI_MOD_ALT;
+    if (btn & 16) event->mod |= TUI_MOD_CTRL;
     event->x = x - 1;
     event->y = y - 1;
     event->type = bytes[size - 1u] == 'M' ? TUI_EVENT_MOUSE_PRESS :

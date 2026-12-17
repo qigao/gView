@@ -1,7 +1,7 @@
 #include <gcanvas/shader_model.hpp>
 
 #include <cmeta/manifest.h>
-#include <nlohmann/json.hpp>
+#include "shader_json.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -20,7 +20,6 @@ constexpr std::size_t kScalarBytes = sizeof(float);
 constexpr std::size_t kMatrixWidth = 4;
 constexpr std::size_t kUniformBlockAlignment = 16;
 constexpr std::uint32_t kFingerprintProjection = 1;
-constexpr std::size_t kMaxJsonDepth = 32;
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559,
               "portable-fragment-v1 requires IEEE 754 binary32");
 
@@ -129,36 +128,6 @@ void append_schema(cmeta_abi_fingerprint_builder& hash, const Schema& schema) no
     }
 }
 
-using Json = nlohmann::json;
-
-struct JsonBoundaryError
-{
-    const char* message;
-};
-
-Json parse_json(std::string_view text)
-{
-    std::array<std::set<std::string>, kMaxJsonDepth + 1> object_keys;
-    const auto callback = [&object_keys](int depth, Json::parse_event_t event, Json& value)
-    {
-        if (depth < 0 || static_cast<std::size_t>(depth) > kMaxJsonDepth)
-            throw JsonBoundaryError{"shader JSON exceeds the nesting limit"};
-        if (event == Json::parse_event_t::object_start)
-            object_keys[static_cast<std::size_t>(depth)].clear();
-        else if (event == Json::parse_event_t::key)
-        {
-            if (depth == 0)
-                throw JsonBoundaryError{"invalid JSON object depth"};
-            auto& keys = object_keys[static_cast<std::size_t>(depth - 1)];
-            auto key = value.get<std::string>();
-            if (!keys.insert(std::move(key)).second)
-                throw JsonBoundaryError{"duplicate key in shader JSON"};
-        }
-        return true;
-    };
-    return Json::parse(text.begin(), text.end(), callback);
-}
-
 bool exact_keys(const Json& object, std::initializer_list<const char*> keys)
 {
     if (!object.is_object() || object.size() != keys.size())
@@ -172,7 +141,7 @@ bool exact_keys(const Json& object, std::initializer_list<const char*> keys)
 bool read_string(const Json& object, const char* key, std::string& output)
 {
     const auto it = object.find(key);
-    if (it == object.end() || !it->is_string())
+    if (!it || !it->is_string())
         return false;
     output = it->get<std::string>();
     return output.size() <= kMaxIdentifierBytes;
@@ -181,7 +150,7 @@ bool read_string(const Json& object, const char* key, std::string& output)
 bool read_u32(const Json& object, const char* key, std::uint32_t& output)
 {
     const auto it = object.find(key);
-    if (it == object.end() || !it->is_number_integer())
+    if (!it || !it->is_number_integer())
         return false;
     if (it->is_number_unsigned())
     {
@@ -312,7 +281,7 @@ Result read_plan(const Json& json, std::uint32_t abi, const std::string& profile
 bool fingerprint_matches(const Json& object, const char* key, std::uint64_t expected)
 {
     const auto found = object.find(key);
-    if (found == object.end()) return true;
+    if (!found) return true;
     if (!found->is_string()) return false;
     const auto text = found->get<std::string>();
     constexpr std::size_t kFingerprintDigits = 16;
@@ -476,16 +445,12 @@ Result parse_schema_json(std::string_view text, Schema& output)
     try
     {
         Schema candidate;
-        if (auto result = read_schema(parse_json(text), candidate); !result)
+        if (auto result = read_schema(Json::parse(text), candidate); !result)
             return result;
         output = std::move(candidate);
         return {};
     }
-    catch (const JsonBoundaryError& error)
-    {
-        return fail(Status::InvalidJson, error.message);
-    }
-    catch (const Json::exception&)
+    catch (const Json::Error&)
     {
         return fail(Status::InvalidJson, "malformed schema JSON or numeric value outside representable range");
     }
@@ -497,7 +462,7 @@ Result parse_manifest_json(std::string_view text, AssetModel& output)
         return fail(Status::InvalidJson, "manifest JSON is empty or exceeds the profile input limit");
     try
     {
-        const auto json = parse_json(text);
+        const auto json = Json::parse(text);
         std::uint32_t abi = 0;
         std::string profile;
         if (!json.is_object() || !read_u32(json, "asset_abi", abi) ||
@@ -537,11 +502,7 @@ Result parse_manifest_json(std::string_view text, AssetModel& output)
         output = std::move(candidate);
         return {};
     }
-    catch (const JsonBoundaryError& error)
-    {
-        return fail(Status::InvalidJson, error.message);
-    }
-    catch (const Json::exception&)
+    catch (const Json::Error&)
     {
         return fail(Status::InvalidJson, "malformed shader manifest JSON or numeric value outside representable range");
     }

@@ -3,10 +3,10 @@
   "libraries": [
     "../../../slates/TestDependencies.json",
     "${envPath:GCANVAS_SHADER_INPUT_ROOT}/salts-base/share/slate/salts/pkg.json",
+    "${envPath:GCANVAS_SHADER_INPUT_ROOT}/salts-base/share/slate/json_parser/pkg.json",
     "${envPath:GCANVAS_SHADER_INPUT_ROOT}/salts-base/share/slate/unicode/pkg.json",
     "${envPath:GCANVAS_SHADER_INPUT_ROOT}/cmeta/share/slate/cmeta_cmeta/pkg.json",
     "${envPath:GCANVAS_SDK_ROOT}/share/slate/gcanvas_core/pkg.json",
-    "${envPath:GCANVAS_SDK_ROOT}/share/slate/gcanvas_opengl/pkg.json",
     "${envPath:GCANVAS_SDK_ROOT}/share/slate/gcanvas_vulkan/pkg.json",
     "${envPath:GCANVAS_SDK_ROOT}/share/slate/gcanvas_window/pkg.json",
     "${envPath:GCANVAS_SDK_ROOT}/share/slate/gcanvas_shader_runtime/pkg.json",

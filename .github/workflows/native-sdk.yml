@@ -72,7 +72,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             ninja-build pkgconf libgl1-mesa-dev libgl1-mesa-dri libx11-dev \
             libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev \
-            libfontconfig1-dev fonts-dejavu-core xvfb xauth
+            libfontconfig1-dev fonts-dejavu-core mesa-vulkan-drivers xvfb xauth
 
       - name: Select Apple Clang and a response-file-capable archiver
         if: runner.os == 'macOS'
@@ -179,12 +179,11 @@ jobs:
 
       - name: Build and run native gCanvas tests
         run: |
-          $targets = @('gcanvas_core', 'gcanvas_opengl', 'gcanvas_font_discovery')
+          $targets = @('gcanvas_core', 'gcanvas_vulkan', 'gcanvas_font_discovery')
           if ($env:RUNNER_OS -ne 'macOS') { $targets += 'gcanvas_window' }
           slate build --preset $env:SDK_PRESET --build-dir build/sdk-build --targets @targets
           if ($LASTEXITCODE -ne 0) { throw 'Slate SDK build failed' }
           if ($env:RUNNER_OS -eq 'Linux') {
-            $env:LIBGL_ALWAYS_SOFTWARE = '1'
             xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp -noreset' slate test --preset $env:SDK_PRESET --build-dir build/sdk-build --label gcanvas
           } else {
             slate test --preset $env:SDK_PRESET --build-dir build/sdk-build --label gcanvas

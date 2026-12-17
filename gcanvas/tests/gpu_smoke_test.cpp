@@ -12,8 +12,6 @@ namespace
 #include "coverage_pixel_cases.hpp"
 #if defined(GCANVAS_TEST_OPENGL)
 #include <glad/glad.h>
-#define GLFW_INCLUDE_NONE
-#include <GLFW/glfw3.h>
 #include "gcanvas/backends/opengl.hpp"
 #include "capture_pixel_cases.hpp"
 #endif
@@ -32,11 +30,9 @@ namespace
 #include <string>
 #include <vector>
 
-#ifdef GCANVAS_HAS_X11
-#ifndef GLFW_INCLUDE_NONE
 #define GLFW_INCLUDE_NONE
-#endif
 #include <GLFW/glfw3.h>
+#ifdef GCANVAS_HAS_X11
 #define GLFW_EXPOSE_NATIVE_X11
 #include <GLFW/glfw3native.h>
 #include <X11/XKBlib.h>
@@ -1185,8 +1181,10 @@ check(false, "unsatisfied scenario guard");
         {
             auto coverage_window = gcanvas::Window::create(config);
             auto& coverage = coverage_window->create_context();
+#ifdef GCANVAS_TEST_OPENGL
             if (backend == "opengl")
                 verify_gl_sampler_lifetime(coverage);
+#endif
             auto metrics = coverage.metrics();
             metrics.width /= 2;
             metrics.height /= 2;

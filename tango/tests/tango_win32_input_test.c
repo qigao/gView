@@ -85,6 +85,17 @@ int main(void) {
     CHECK(event.type == TUI_EVENT_MOUSE_RELEASE &&
           event.key == TUI_KEY_MOUSE_LEFT);
 
+    rec.Event.MouseEvent.dwEventFlags = DOUBLE_CLICK;
+    rec.Event.MouseEvent.dwControlKeyState = RIGHT_CTRL_PRESSED | SHIFT_PRESSED;
+    rec.Event.MouseEvent.dwButtonState = FROM_LEFT_2ND_BUTTON_PRESSED;
+    CHECK(tui_terminal_input_record(a, &rec, &event));
+    CHECK(event.type == TUI_EVENT_MOUSE_PRESS && event.key == TUI_KEY_MOUSE_MIDDLE);
+    CHECK(event.mod == (TUI_MOD_CTRL | TUI_MOD_SHIFT));
+    rec.Event.MouseEvent.dwEventFlags = 0;
+    rec.Event.MouseEvent.dwButtonState = 0;
+    CHECK(tui_terminal_input_record(a, &rec, &event));
+    CHECK(event.type == TUI_EVENT_MOUSE_RELEASE && event.key == TUI_KEY_MOUSE_MIDDLE);
+
     rec.Event.MouseEvent.dwEventFlags = MOUSE_WHEELED;
     rec.Event.MouseEvent.dwButtonState = (DWORD)WHEEL_DELTA << 16;
     CHECK(tui_terminal_input_record(a, &rec, &event));

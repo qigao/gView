@@ -13,7 +13,7 @@ PROFILES = {
     "macos-clang-arm64": "arm64-osx",
 }
 CANVAS_TARGETS = (
-    "gcanvas", "gcanvas_core", "gcanvas_opengl", "gcanvas_vulkan",
+    "gcanvas", "gcanvas_core", "gcanvas_vulkan",
     "gcanvas_svg", "gcanvas_window", "gcanvas_font_discovery",
     "gcanvas_shader_runtime", "gcanvas_shader_model",
 )
@@ -43,6 +43,11 @@ def verify_package_identity(package, target, version, profile):
     actual = tuple(package.get(key) for key in ("name", "version", "os", "arch", "abi", "config"))
     if actual != (target, version, os_name, arch, abi, "sdk"):
         raise SystemExit(f"Wrong Slate package identity for {target} on {profile}: {actual}")
+    if target == "gcanvas_window":
+        libs = [lib.lower() for lib in package.get("public", {}).get("libs", [])]
+        if not any("gcanvas_vulkan" in lib for lib in libs) or any(
+                "gcanvas_opengl" in lib or "glad" in lib for lib in libs):
+            raise SystemExit("Desktop window SDK requires a Vulkan-only backend")
 
 
 def manifest():

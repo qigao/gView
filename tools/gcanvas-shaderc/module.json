@@ -14,7 +14,7 @@
       "private": {
         "includeDirs": ["$builddir/generated/gcanvas-shaderc"],
         "requiredIncludeDirs": ["$vcpkg/include"],
-        "deps": ["gcanvas_shader_model", "gcanvas_shader_hash", "gcanvas_shader_json"]
+        "deps": ["release_link", "gcanvas_shader_model", "gcanvas_shader_hash", "json_parser"]
       },
       "variants": [
         {

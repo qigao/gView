@@ -4,8 +4,8 @@
       "kind": "executable",
       "sources": { "files": ["../../tests/backend_link_test.cpp"] },
       "private": {
-        "deps": ["tinytest", "gcanvas_opengl", "gcanvas_vulkan"],
-        "defines": { "GCANVAS_TEST_OPENGL": "1", "GCANVAS_TEST_VULKAN": "1" }
+        "deps": ["tinytest", "gcanvas_vulkan"],
+        "defines": { "GCANVAS_TEST_VULKAN": "1" }
       },
       "test": { "name": "sdk_backends" }
     },

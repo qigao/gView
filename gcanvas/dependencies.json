@@ -1,5 +1,12 @@
 {
   "targets": {
+    "release_link": {
+      "kind": "header_only",
+      "variants": [{
+        "when": {"os": "windows", "driver": "llvm-mingw", "config": ["release", "shader-compiler"]},
+        "public": {"linkFlags": ["-Wl,--strip-all"]}
+      }]
+    },
     "gcanvas_freetype": {
       "when": { "config": ["release", "sdk"] },
       "provider": { "root": "$vcpkg", "port": "freetype", "pc": "freetype2" },
@@ -13,7 +20,7 @@
       "provider": { "root": "$vcpkg", "port": "stb" }
     },
     "gcanvas_glad": {
-      "when": { "config": ["release", "sdk"], "features": ["desktop"] },
+      "when": { "config": ["release", "sdk"], "features": ["desktop", "opengl"] },
       "provider": { "root": "$vcpkg", "port": "glad" },
       "variants": [{
         "when": { "os": "linux" },
@@ -42,10 +49,6 @@
     "gcanvas_plutosvg": {
       "when": { "config": ["release", "sdk"], "features": ["svg"] },
       "provider": { "root": "$vcpkg", "port": "plutosvg", "static": true }
-    },
-    "gcanvas_shader_json": {
-      "when": { "config": ["release", "sdk", "shader-compiler"], "features": ["shader"] },
-      "provider": { "root": "$vcpkg", "port": "nlohmann-json" }
     },
     "gcanvas_shader_sha": {
       "when": { "config": ["release", "sdk", "shader-compiler"], "features": ["shader"] },

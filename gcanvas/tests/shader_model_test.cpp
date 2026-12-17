@@ -7,7 +7,7 @@
 #include "shaders/generated/gaussian17_assets.inc"
 #include "shaders/generated/gaussian17_parameters.hpp"
 
-#include <nlohmann/json.hpp>
+#include "../src/shader_json.hpp"
 
 #include <algorithm>
 #include <array>
@@ -409,7 +409,7 @@ void check_generated_asset()
         CHECK(native.bias[i] == 0.0f);
         native.bias[i] = 0.25f * static_cast<float>(i + 1);
     }
-    const std::string json = nlohmann::json::parse(model::embedded::color_matrix_manifest).dump(2);
+    const std::string json = gcanvas::shader::Json::parse(model::embedded::color_matrix_manifest).dump(2);
     model::AssetModel asset;
     const auto parsed = model::parse_manifest_json(json, asset);
     if (!parsed) check(false, "%s", (std::string(parsed.message)).c_str());
@@ -508,7 +508,7 @@ void check_generated_layer_filter()
             CHECK(output[16] == kUntouched);
         }
     }
-    auto relabeled = nlohmann::json::parse(json);
+    auto relabeled = gcanvas::shader::Json::parse(json);
     relabeled["profile"] = model::kPortableFragmentProfile;
     CHECK(!model::parse_manifest_json(relabeled.dump(), asset));
     CHECK(asset.targets[0].profile == model::kPortableLayerFilterProfile);
