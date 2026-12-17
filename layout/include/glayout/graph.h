@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // Shared, renderer-neutral graph geometry; no parser or algorithm dependency.
 // Input identities are stable, and output positions keep caller index order.
@@ -40,4 +40,4 @@ struct Layout {
     double height = 0.0;
 };
 
-} // namespace graphlayout
+} // namespace glayout

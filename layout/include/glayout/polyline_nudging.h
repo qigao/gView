@@ -1,10 +1,10 @@
 #pragma once
 
-#include "graphlayout/polyline.h"
+#include "glayout/polyline.h"
 
 #include <cstddef>
 
-namespace graphlayout {
+namespace glayout {
 
 // Deterministic, bounded multi-edge *polyline* post-optimization. This is not
 // orthogonal segment nudging: routes can contain arbitrary straight segments.
@@ -55,4 +55,4 @@ RouteStatus route_polyline_nudged(const Layout& layout,
     const PolylineNudgingOptions& options = {},
     PolylineNudgingReport* report = nullptr);
 
-} // namespace graphlayout
+} // namespace glayout

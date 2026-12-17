@@ -1,11 +1,11 @@
 #pragma once
 
-#include "graphlayout/graph.h"
+#include "glayout/graph.h"
 
 #include <cstddef>
 #include <string>
 
-namespace graphlayout {
+namespace glayout {
 
 // This is a graph-placement API, independent of UI, rendering and routing.
 // Node identity is stable across calls; edge endpoints are indices into nodes.
@@ -44,4 +44,4 @@ struct Status {
 // On failure out is reset. There is no heuristic fallback or partial success.
 Status layout_layered(const Graph& graph, Layout& out, const Options& options = {});
 
-} // namespace graphlayout
+} // namespace glayout

@@ -1,4 +1,4 @@
-#include "graphlayout/vpsc.h"
+#include "glayout/vpsc.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 using Real = long double;
@@ -385,4 +385,4 @@ VpscStatus solve_vpsc(const VpscProblem& problem, VpscResult& out,
     return failure(VpscError::IterationLimit, "VPSC did not meet its independently checked KKT certificate within budget");
 }
 
-} // namespace graphlayout
+} // namespace glayout

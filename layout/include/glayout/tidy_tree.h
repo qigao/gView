@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 inline constexpr std::size_t TreeNoParent = std::numeric_limits<std::size_t>::max();
 
@@ -78,4 +78,4 @@ struct TidyTreeStatus {
 TidyTreeStatus layout_tidy_tree(const Tree& tree, TidyTreeLayout& out,
                                 const TidyTreeOptions& options = {});
 
-} // namespace graphlayout
+} // namespace glayout

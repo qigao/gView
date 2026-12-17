@@ -1,13 +1,13 @@
 #pragma once
 
-#include "graphlayout/graph.h"
-#include "graphlayout/vpsc.h"
+#include "glayout/graph.h"
+#include "glayout/vpsc.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // Geometry-only graph constraint projection. This is neither UI layout nor
 // a force-directed solver. All coordinates, sizes, and distances are in
@@ -97,4 +97,4 @@ ProjectionStatus project_graph(const Graph& graph,
                                const ProjectionOptions& options = {},
                                ProjectionReport* report = nullptr);
 
-} // namespace graphlayout
+} // namespace glayout

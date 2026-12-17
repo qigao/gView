@@ -1,7 +1,7 @@
 {
   "include": ["tests/module.json", "benchmarks/module.json"],
   "targets": {
-    "graphlayout": {
+    "glayout": {
       "kind": "static",
       "install": { "headers": [{ "from": "include", "to": "include" }] },
       "sources": {

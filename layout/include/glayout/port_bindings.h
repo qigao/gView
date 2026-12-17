@@ -1,13 +1,13 @@
 #pragma once
 
-#include "graphlayout/orthogonal.h"
+#include "glayout/orthogonal.h"
 
 #include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // Measurements come from the Chart's actual node geometry, in local node
 // coordinates. The engine does not parse DOT/HTML/record labels or invent
@@ -72,4 +72,4 @@ const BoundNamedPort* find_named_port(const NamedPortBindings& bindings,
                                       std::size_t node,
                                       std::string_view name);
 
-} // namespace graphlayout
+} // namespace glayout

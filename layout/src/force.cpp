@@ -1,4 +1,4 @@
-#include "graphlayout/force.h"
+#include "glayout/force.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 struct Interaction {
@@ -351,4 +351,4 @@ ForceStatus layout_force(const Graph& graph, const Layout& seed,
     return {};
 }
 
-} // namespace graphlayout
+} // namespace glayout

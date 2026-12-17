@@ -1,4 +1,4 @@
-#include "graphlayout/topology_constraints.h"
+#include "glayout/topology_constraints.h"
 #include "topology_edit_motion.h"
 #include "topology_numeric.h"
 
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 using Real = long double;
@@ -985,4 +985,4 @@ TopologyGuardStatus limit_topology_movement(
     return {};
 }
 
-} // namespace graphlayout
+} // namespace glayout

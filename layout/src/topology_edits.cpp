@@ -1,4 +1,4 @@
-#include "graphlayout/topology_edits.h"
+#include "glayout/topology_edits.h"
 #include "topology_edit_motion.h"
 #include "topology_numeric.h"
 
@@ -8,7 +8,7 @@
 #include <string>
 #include <utility>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 using Real = long double;
@@ -237,4 +237,4 @@ TopologyStatus apply_topology_edits(
     return {};
 }
 
-} // namespace graphlayout
+} // namespace glayout

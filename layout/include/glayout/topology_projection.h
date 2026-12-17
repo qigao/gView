@@ -1,12 +1,12 @@
 #pragma once
 
-#include "graphlayout/projection.h"
-#include "graphlayout/topology_edits.h"
+#include "glayout/projection.h"
+#include "glayout/topology_edits.h"
 
 #include <string>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // Explicit composition of VPSC projection, topology-preserving local route
 // edits and bounded connector continuation. This is not a second optimizer.
@@ -48,4 +48,4 @@ TopologyProjectionStatus project_topology_with_edits(
     const TopologyProjectionOptions& options = {},
     TopologyProjectionReport* report = nullptr);
 
-} // namespace graphlayout
+} // namespace glayout

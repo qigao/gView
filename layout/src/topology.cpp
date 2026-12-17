@@ -1,5 +1,5 @@
-#include "graphlayout/topology.h"
-#include "graphlayout/topology_constraints.h"
+#include "glayout/topology.h"
+#include "glayout/topology_constraints.h"
 #include "topology_numeric.h"
 
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 using Real = long double;
@@ -527,4 +527,4 @@ TopologyStatus move_topology_preserving(
     return fail(TopologyError::NoAdmissibleStep,"no topology-preserving displacement found within bounded search");
 }
 
-} // namespace graphlayout
+} // namespace glayout

@@ -1,4 +1,4 @@
-#include "graphlayout/orthogonal.h"
+#include "glayout/orthogonal.h"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 constexpr double kLimit = 1.0e11;
@@ -424,4 +424,4 @@ RouteStatus route_orthogonal(const Layout& layout,
     return {};
 }
 
-} // namespace graphlayout
+} // namespace glayout

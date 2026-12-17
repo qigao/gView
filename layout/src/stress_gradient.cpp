@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 StressStatus layout_stress_gradient(const Graph& graph, const Layout& seed,
                                     const ProjectionConstraints& constraints,
@@ -59,4 +59,4 @@ StressStatus layout_stress_gradient(const Graph& graph, const Layout& seed,
     return finalize(graph, opt, pairs, std::move(current), energy, candidate, out);
 }
 
-} // namespace graphlayout
+} // namespace glayout

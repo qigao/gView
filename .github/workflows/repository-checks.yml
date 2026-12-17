@@ -19,4 +19,4 @@ jobs:
           version: '0.1.28'
           rid: linux-x64
       - name: Verify measured named-port geometry
-        run: slate test --preset layout --target graphlayout_port_bindings_tests
+        run: slate test --preset layout --target glayout_port_bindings_tests

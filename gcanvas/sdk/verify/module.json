@@ -33,11 +33,11 @@
       "private": { "deps": ["gcanvas_font_discovery", "gcanvas_freetype"] },
       "test": { "name": "sdk_font_discovery" }
     },
-    "sdk_graphlayout": {
+    "sdk_glayout": {
       "kind": "executable",
       "sources": { "files": ["../../../layout/tests/orthogonal_test.cpp"] },
-      "private": { "deps": ["tinytest", "graphlayout"] },
-      "test": { "name": "sdk_graphlayout" }
+      "private": { "deps": ["tinytest", "glayout"] },
+      "test": { "name": "sdk_glayout" }
     }
   },
   "tests": {

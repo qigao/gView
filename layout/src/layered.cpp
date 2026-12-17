@@ -1,4 +1,4 @@
-#include "graphlayout/layered.h"
+#include "glayout/layered.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 constexpr double kMaxDimension = 1.0e7;
@@ -272,4 +272,4 @@ Status layout_layered(const Graph& graph, Layout& out, const Options& opt) {
     return {};
 }
 
-} // namespace graphlayout
+} // namespace glayout

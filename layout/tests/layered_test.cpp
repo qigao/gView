@@ -1,4 +1,4 @@
-#include "graphlayout/layered.h"
+#include "glayout/layered.h"
 #include "tinytest.hpp"
 
 #include <algorithm>
@@ -9,7 +9,7 @@
 #include <string>
 #include <utility>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 
@@ -50,7 +50,7 @@ std::map<std::string, std::pair<double,double>> positions(const Graph& g, const 
 }
 }
 
-suite("graphlayout layered") {
+suite("glayout layered") {
     it("places layered nodes deterministically") {
 
         {

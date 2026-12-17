@@ -1,4 +1,4 @@
-#include "graphlayout/tidy_tree.h"
+#include "glayout/tidy_tree.h"
 #include "tinytest.hpp"
 
 #include <cmath>
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 
@@ -46,7 +46,7 @@ TidyTreeLayout run(const Tree& tree, const TidyTreeOptions& opt = {}) {
 
 } // namespace
 
-suite("graphlayout tidy tree") {
+suite("glayout tidy tree") {
     it("places tidy trees without overlap") {
 
         {

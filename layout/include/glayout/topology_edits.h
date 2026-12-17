@@ -1,11 +1,11 @@
 #pragma once
 
-#include "graphlayout/topology.h"
+#include "glayout/topology.h"
 
 #include <cstddef>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // A deliberately explicit subset of Adaptagrams-like Straight <-> Bend
 // topology events, separate from the graph movement and constraint solvers.
@@ -89,4 +89,4 @@ TopologyStatus apply_topology_edits(
     const std::vector<TopologyEdit>& edits, Routes& out,
     const TopologyEditOptions& options = {}, TopologyEditReport* report = nullptr);
 
-} // namespace graphlayout
+} // namespace glayout

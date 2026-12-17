@@ -1,4 +1,4 @@
-#include "graphlayout/stress.h"
+#include "glayout/stress.h"
 #include "tinytest.hpp"
 
 #include <algorithm>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 void close(double actual, double expected, double tol, const char* what) {
@@ -98,7 +98,7 @@ void verify_no_overlap(const Layout& layout, double clearance) {
 }
 }
 
-suite("graphlayout smacof") {
+suite("glayout smacof") {
     it("converges on stress-majorized placement") {
 
         {

@@ -1,4 +1,4 @@
-#include "graphlayout/topology.h"
+#include "glayout/topology.h"
 #include "tinytest.hpp"
 
 #include <algorithm>
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 namespace {
 
 struct Fixture { Graph g; Layout l; std::vector<RouteRequest> ports; Routes routes; };
@@ -409,7 +409,7 @@ void run(){
     }
 }
 }
-suite("graphlayout topology") {
+suite("glayout topology") {
     it("rounds and measures node topology") {
 run();
     }

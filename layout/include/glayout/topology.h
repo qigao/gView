@@ -1,12 +1,12 @@
 #pragma once
 
-#include "graphlayout/orthogonal.h"
+#include "glayout/orthogonal.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // Pairwise proper intersections of oriented graph edges, sorted by arclength
 // along each edge. A crossing's sign is relative to the edge being inspected.
@@ -109,4 +109,4 @@ TopologyStatus move_topology_preserving(
     const Layout& desired, Layout& out_layout, Routes& out_routes,
     const TopologyOptions& options = {}, TopologyReport* report = nullptr);
 
-} // namespace graphlayout
+} // namespace glayout

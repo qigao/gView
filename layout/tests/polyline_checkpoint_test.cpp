@@ -1,4 +1,4 @@
-#include "graphlayout/polyline.h"
+#include "glayout/polyline.h"
 #include "tinytest.hpp"
 
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 bool eq(Point a, Point b) { return a.x == b.x && a.y == b.y; }
@@ -38,7 +38,7 @@ std::size_t index(const Route& route, Point p) {
 }
 }
 
-suite("graphlayout polyline checkpoints") {
+suite("glayout polyline checkpoints") {
     it("keeps checkpointed polylines geometrically valid") {
 
         const Layout simple = boxes({{0,0,40,40}, {200,0,40,40}});

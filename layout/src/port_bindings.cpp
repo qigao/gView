@@ -1,11 +1,11 @@
-#include "graphlayout/port_bindings.h"
+#include "glayout/port_bindings.h"
 
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <utility>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 constexpr double kGeometryLimit = 1e11; // Follows native route geometry limits.
 
@@ -125,4 +125,4 @@ const BoundNamedPort* find_named_port(const NamedPortBindings& bindings,
     return &*it;
 }
 
-} // namespace graphlayout
+} // namespace glayout

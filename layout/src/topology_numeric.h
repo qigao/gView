@@ -3,7 +3,7 @@
 #include <array>
 #include <cmath>
 
-namespace graphlayout::detail {
+namespace glayout::detail {
 
 // Preserve the second product's residual when orientations nearly cancel.
 // This compensates multiplication, not coordinate subtraction or underflow.
@@ -36,4 +36,4 @@ inline long double compensated_dot4(const std::array<long double,4>& a,
     return sum+correction;
 }
 
-} // namespace graphlayout::detail
+} // namespace glayout::detail

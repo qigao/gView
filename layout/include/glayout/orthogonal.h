@@ -1,12 +1,12 @@
 #pragma once
 
-#include "graphlayout/graph.h"
+#include "glayout/graph.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 struct Point {
     double x = 0.0;
@@ -83,4 +83,4 @@ RouteStatus validate_orthogonal_routes(const Layout& layout,
                                        const Routes& routes,
                                        const RouteOptions& options = {});
 
-} // namespace graphlayout
+} // namespace glayout

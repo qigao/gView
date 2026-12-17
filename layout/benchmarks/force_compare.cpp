@@ -2,8 +2,8 @@
 // Stress vs Force energies are DISTINCT objectives and MUST NOT be compared
 // against each other; every output is evaluated under both, with separate
 // geometric measures. No default CI dependency or upstream vendor code.
-#include "graphlayout/force.h"
-#include "graphlayout/stress.h"
+#include "glayout/force.h"
+#include "glayout/stress.h"
 
 #include <chrono>
 #include <cmath>
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 struct Fixture { Graph graph; Layout seed; };

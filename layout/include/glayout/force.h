@@ -1,12 +1,12 @@
 #pragma once
 
-#include "graphlayout/projection.h"
+#include "glayout/projection.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // A separately selected, renderer-neutral spring/electrostatic graph layout.
 // Spring edges are undirected, deduplicated pairs (self loops do not pull).
@@ -105,4 +105,4 @@ ForceStatus layout_force(const Graph& graph, const Layout& seed,
                          const ProjectionConstraints& constraints,
                          ForceResult& out, const ForceOptions& options = {});
 
-} // namespace graphlayout
+} // namespace glayout

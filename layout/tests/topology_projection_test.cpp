@@ -1,11 +1,11 @@
-#include "graphlayout/topology_projection.h"
+#include "glayout/topology_projection.h"
 #include "tinytest.hpp"
 
 #include <cmath>
 #include <cstdlib>
 #include <stdexcept>
 
-using namespace graphlayout;
+using namespace glayout;
 namespace {
 struct Fixture {Graph graph;Layout baseline;std::vector<RouteRequest> ports;Routes routes;};
 Fixture fixture(){
@@ -18,7 +18,7 @@ Fixture fixture(){
     return f;
 }
 }
-suite("graphlayout topology projection") {
+suite("glayout topology projection") {
     it("projects moves across topology edits") {
 
         {

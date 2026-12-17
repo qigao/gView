@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       layout:
-        description: Run the native GraphLayout suite
+        description: Run the native gLayout suite
         type: boolean
         default: false
 
@@ -192,13 +192,13 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { throw 'Native SDK tests failed' }
 
-      - name: Run native GraphLayout tests
+      - name: Run native gLayout tests
         if: inputs.layout
         run: |
           $layoutArgs = @('test', '--preset', 'layout', '--build-dir', 'build/layout-check', '--label', 'layout')
           if ($env:RUNNER_OS -eq 'Windows') { $layoutArgs += @('--compiler', 'llvm-mingw') }
           slate @layoutArgs
-          if ($LASTEXITCODE -ne 0) { throw 'Native GraphLayout tests failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Native gLayout tests failed' }
 
       - name: Package and verify the relocated SDK
         run: |

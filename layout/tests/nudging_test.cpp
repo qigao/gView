@@ -1,4 +1,4 @@
-#include "graphlayout/nudging.h"
+#include "glayout/nudging.h"
 #include "tinytest.hpp"
 
 #include <cmath>
@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 void close(double a, double b, double tolerance, const char* what) {
@@ -37,7 +37,7 @@ void same_routes(const Routes& a,const Routes& b) {
 }
 }
 
-suite("graphlayout nudging") {
+suite("glayout nudging") {
     it("nudges orthogonal routes inside their channels") {
 
     {

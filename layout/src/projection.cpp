@@ -1,4 +1,4 @@
-#include "graphlayout/projection.h"
+#include "glayout/projection.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 ProjectionStatus error(ProjectionError code, const std::string& message,
@@ -354,4 +354,4 @@ ProjectionStatus project_graph(const Graph& graph, const Layout& desired,
     return error(ProjectionError::IterationLimit, "non-overlap projection did not converge");
 }
 
-} // namespace graphlayout
+} // namespace glayout

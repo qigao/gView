@@ -1,4 +1,4 @@
-#include "graphlayout/stress.h"
+#include "glayout/stress.h"
 #include "tinytest.hpp"
 
 #include <algorithm>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 
@@ -76,7 +76,7 @@ std::map<std::string,std::pair<double,double>> by_id(const Fixture& f, const Str
 }
 } // namespace
 
-suite("graphlayout stress") {
+suite("glayout stress") {
     it("lays out stress families deterministically") {
 
         {

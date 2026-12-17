@@ -1,4 +1,4 @@
-#include "graphlayout/force.h"
+#include "glayout/force.h"
 #include "tinytest.hpp"
 
 #include <algorithm>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 void close(double a, double b, double tol, const char* why) {
@@ -77,7 +77,7 @@ void no_overlap(const Layout& l, double gap) {
 }
 }
 
-suite("graphlayout force") {
+suite("glayout force") {
     it("projects and relaxes the force model") {
 
         {

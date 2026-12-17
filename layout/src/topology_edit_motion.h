@@ -1,10 +1,10 @@
 #pragma once
 
-#include "graphlayout/topology_constraints.h"
+#include "glayout/topology_constraints.h"
 
 #include <array>
 
-namespace graphlayout::detail {
+namespace glayout::detail {
 
 // Private cumulative work for explicit bend transitions. The layout/routes
 // have passed the complete baseline topology audit; only the bend moves.
@@ -34,4 +34,4 @@ TopologyGuardStatus limit_bend_route_motion(
     double& safe_fraction, TopologyMotionWork& work,
     const TopologyGuardOptions& options);
 
-} // namespace graphlayout::detail
+} // namespace glayout::detail

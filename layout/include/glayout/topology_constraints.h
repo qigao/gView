@@ -1,12 +1,12 @@
 #pragma once
 
-#include "graphlayout/orthogonal.h"
+#include "glayout/orthogonal.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // A scalar follows initial + alpha*(desired-initial), 0 <= alpha <= 1.
 struct TopologyScalarTrack {
@@ -170,4 +170,4 @@ TopologyGuardStatus limit_topology_movement(
     const Routes& routes, TopologyGuardReport& report,
     const TopologyGuardOptions& options = {});
 
-} // namespace graphlayout
+} // namespace glayout

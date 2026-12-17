@@ -1,105 +1,105 @@
 {
   "targets": {
-    "graphlayout_tests": {
+    "glayout_tests": {
       "kind": "executable",
       "sources": { "files": ["layered_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
-      "test": { "name": "GraphLayoutTests", "labels": ["layout"] }
+      "private": { "deps": ["glayout", "tinytest"] },
+      "test": { "name": "gLayoutTests", "labels": ["layout"] }
     },
-    "graphlayout_routing_tests": {
+    "glayout_routing_tests": {
       "kind": "executable",
       "sources": { "files": ["orthogonal_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphRoutingTests", "labels": ["layout"] }
     },
-    "graphlayout_nudging_tests": {
+    "glayout_nudging_tests": {
       "kind": "executable",
       "sources": { "files": ["nudging_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphNudgingTests", "labels": ["layout"] }
     },
-    "graphlayout_polyline_tests": {
+    "glayout_polyline_tests": {
       "kind": "executable",
       "sources": { "files": ["polyline_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphPolylineTests", "labels": ["layout"] }
     },
-    "graphlayout_polyline_checkpoint_tests": {
+    "glayout_polyline_checkpoint_tests": {
       "kind": "executable",
       "sources": { "files": ["polyline_checkpoint_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphPolylineCheckpointTests", "labels": ["layout"] }
     },
-    "graphlayout_polyline_nudging_tests": {
+    "glayout_polyline_nudging_tests": {
       "kind": "executable",
       "sources": { "files": ["polyline_nudging_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphPolylineNudgingTests", "labels": ["layout"] }
     },
-    "graphlayout_port_bindings_tests": {
+    "glayout_port_bindings_tests": {
       "kind": "executable",
       "sources": { "files": ["port_bindings_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphPortBindingsTests", "labels": ["layout"] }
     },
-    "graphlayout_topology_tests": {
+    "glayout_topology_tests": {
       "kind": "executable",
       "sources": { "files": ["topology_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphTopologyTests", "labels": ["layout"] }
     },
-    "graphlayout_topology_constraints_tests": {
+    "glayout_topology_constraints_tests": {
       "kind": "executable",
       "sources": { "files": ["topology_constraints_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphTopologyConstraintsTests", "labels": ["layout"] }
     },
-    "graphlayout_vpsc_tests": {
+    "glayout_vpsc_tests": {
       "kind": "executable",
       "sources": { "files": ["vpsc_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphVpscTests", "labels": ["layout"] }
     },
-    "graphlayout_projection_tests": {
+    "glayout_projection_tests": {
       "kind": "executable",
       "sources": { "files": ["projection_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphProjectionTests", "labels": ["layout"] }
     },
-    "graphlayout_stress_tests": {
+    "glayout_stress_tests": {
       "kind": "executable",
       "sources": { "files": ["stress_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphStressTests", "labels": ["layout"] }
     },
-    "graphlayout_smacof_tests": {
+    "glayout_smacof_tests": {
       "kind": "executable",
       "sources": { "files": ["smacof_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphSmacofTests", "labels": ["layout"] }
     },
-    "graphlayout_force_tests": {
+    "glayout_force_tests": {
       "kind": "executable",
       "sources": { "files": ["force_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphForceTests", "labels": ["layout"] }
     },
-    "graphlayout_tidy_tree_tests": {
+    "glayout_tidy_tree_tests": {
       "kind": "executable",
       "sources": { "files": ["tidy_tree_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphTidyTreeTests", "labels": ["layout"] }
     },
-    "graphlayout_topology_edits_tests": {
+    "glayout_topology_edits_tests": {
       "kind": "executable",
       "sources": { "files": ["topology_edits_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphTopologyEditsTests", "labels": ["layout"] }
     },
-    "graphlayout_topology_projection_tests": {
+    "glayout_topology_projection_tests": {
       "kind": "executable",
       "sources": { "files": ["topology_projection_test.cpp"] },
-      "private": { "deps": ["graphlayout", "tinytest"] },
+      "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "GraphTopologyProjectionTests", "labels": ["layout"] }
     }
   }

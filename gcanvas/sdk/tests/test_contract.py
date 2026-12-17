@@ -30,7 +30,7 @@ class SdkContractTests(unittest.TestCase):
                 self.assertTrue({
                     "gcanvas", "gcanvas_core", "gcanvas_vulkan",
                     "gcanvas_svg", "gcanvas_window", "gcanvas_font_discovery",
-                    "graphlayout", "tango", "tango_test_headers",
+                    "glayout", "tango", "tango_test_headers",
                 }.issubset(targets))
         with self.assertRaises(SystemExit):
             contract.sdk_targets("unsupported-host")

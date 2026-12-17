@@ -1,10 +1,10 @@
 #pragma once
 
-#include "graphlayout/orthogonal.h"
+#include "glayout/orthogonal.h"
 
 #include <cstddef>
 
-namespace graphlayout {
+namespace glayout {
 
 // Bounded multi-edge post-routing optimizer for *orthogonal* paths. It changes
 // only routes whose geometry can be independently revalidated; anchors remain
@@ -59,4 +59,4 @@ RouteStatus route_orthogonal_nudged(const Layout& layout,
                                     const NudgingOptions& options = {},
                                     NudgingReport* report = nullptr);
 
-} // namespace graphlayout
+} // namespace glayout

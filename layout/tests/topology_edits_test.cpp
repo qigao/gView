@@ -1,4 +1,4 @@
-#include "graphlayout/topology_edits.h"
+#include "glayout/topology_edits.h"
 #include "tinytest.hpp"
 
 #include <algorithm>
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 constexpr const char* route_contact_message="topology surgery would pass through a route contact";
@@ -176,7 +176,7 @@ void check_audited(const Fixture& f, const Routes& r) {
 }
 }
 
-suite("graphlayout topology edits") {
+suite("glayout topology edits") {
     it("applies topology event surgery") {
 
         {

@@ -1,11 +1,11 @@
-#include "graphlayout/topology_projection.h"
+#include "glayout/topology_projection.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 TopologyProjectionStatus project_failure(const ProjectionStatus& s) {
     return {s.error,TopologyError::None,"VPSC projection failed: "+s.message};
@@ -71,4 +71,4 @@ TopologyProjectionStatus project_topology_with_edits(
     return {};
 }
 
-} // namespace graphlayout
+} // namespace glayout

@@ -1,4 +1,4 @@
-#include "graphlayout/vpsc.h"
+#include "glayout/vpsc.h"
 #include "tinytest.hpp"
 
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 
@@ -54,7 +54,7 @@ void check_witness(const VpscProblem& p, const VpscStatus& status) {
 }
 }
 
-suite("graphlayout vpsc") {
+suite("glayout vpsc") {
     it("solves the variable placement problem") {
 
         {

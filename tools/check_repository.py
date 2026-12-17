@@ -63,9 +63,9 @@ def check(root):
         if test and target.get("testOnly", True):
             outside.discard("tinytest")
         if outside:
-            yield f"GraphLayout target {name} depends on {', '.join(sorted(outside))}"
+            yield f"gLayout target {name} depends on {', '.join(sorted(outside))}"
         if test and "layout" not in test.get("labels", []):
-            yield f"GraphLayout test {name} is missing the layout label"
+            yield f"gLayout test {name} is missing the layout label"
 
     targets = canvas | compiler
     backends = {"gcanvas_opengl", "gcanvas_opengles", "gcanvas_vulkan"}

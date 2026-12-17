@@ -1,6 +1,6 @@
-#include "graphlayout/topology_constraints.h"
+#include "glayout/topology_constraints.h"
 #include "tinytest.hpp"
-#include "graphlayout/topology.h"
+#include "glayout/topology.h"
 
 #include <algorithm>
 #include <array>
@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 struct MovementFixture {
@@ -1475,7 +1475,7 @@ void run() {
 }
 }
 
-suite("graphlayout topology constraints") {
+suite("glayout topology constraints") {
     it("enforces topology constraint families") {
  run();
     }

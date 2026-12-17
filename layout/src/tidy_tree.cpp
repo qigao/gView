@@ -1,4 +1,4 @@
-#include "graphlayout/tidy_tree.h"
+#include "glayout/tidy_tree.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 TidyTreeStatus error(TidyTreeError kind, const char* reason) {
@@ -216,4 +216,4 @@ TidyTreeStatus layout_tidy_tree(const Tree& tree, TidyTreeLayout& out,
     return {};
 }
 
-} // namespace graphlayout
+} // namespace glayout

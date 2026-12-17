@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout::detail {
+namespace glayout::detail {
 
 StressStatus fail(StressError error, const std::string& message,
                   ProjectionError projection_error) {
@@ -297,9 +297,9 @@ StressStatus finalize(const Graph& graph, const StressOptions& opt,
     return {};
 }
 
-} // namespace graphlayout::detail
+} // namespace glayout::detail
 
-namespace graphlayout {
+namespace glayout {
 
 StressStatus evaluate_stress(const Graph& graph, const Layout& layout,
                              StressEvaluation& out, const StressOptions& opt) {
@@ -318,4 +318,4 @@ StressStatus evaluate_stress(const Graph& graph, const Layout& layout,
 }
 
 
-} // namespace graphlayout
+} // namespace glayout

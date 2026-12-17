@@ -1,4 +1,4 @@
-#include "graphlayout/polyline.h"
+#include "glayout/polyline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 constexpr double kMaxCoordinate = 1.0e11;
@@ -436,4 +436,4 @@ RouteStatus route_polyline(const Layout& layout,
     return route_polyline_checkpoints(layout, detailed, out, options);
 }
 
-} // namespace graphlayout
+} // namespace glayout

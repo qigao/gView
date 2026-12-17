@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // Variable Placement with Separation Constraints, independent of rendering.
 // A variable has a stable ID, a desired position and a strictly positive weight.
@@ -110,4 +110,4 @@ VpscStatus verify_vpsc(const VpscProblem& problem, const VpscResult& candidate,
                        VpscCertificate& certificate,
                        const VpscOptions& options = {});
 
-} // namespace graphlayout
+} // namespace glayout

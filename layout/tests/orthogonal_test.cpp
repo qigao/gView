@@ -1,6 +1,6 @@
-#include "graphlayout/orthogonal.h"
+#include "glayout/orthogonal.h"
 #include "tinytest.hpp"
-#include "graphlayout/layered.h"
+#include "glayout/layered.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 
@@ -43,7 +43,7 @@ bool equal(const Routes& a, const Routes& b) {
 }
 }
 
-suite("graphlayout orthogonal routing") {
+suite("glayout orthogonal routing") {
     it("routes through a sparse part of a large visibility grid") {
         Layout layout;
         for (std::size_t i = 0; i < 250; ++i) {

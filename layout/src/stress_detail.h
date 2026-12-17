@@ -1,12 +1,12 @@
 #pragma once
 
-#include "graphlayout/stress.h"
+#include "glayout/stress.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
-namespace graphlayout::detail {
+namespace glayout::detail {
 
 struct Pair {
     std::size_t u = 0;
@@ -47,4 +47,4 @@ StressStatus finalize(const Graph& graph, const StressOptions& options,
                       const std::vector<Pair>& pairs, Layout&& layout,
                       double energy, StressResult& result, StressResult& out);
 
-} // namespace graphlayout::detail
+} // namespace glayout::detail

@@ -1,12 +1,12 @@
 #pragma once
 
-#include "graphlayout/projection.h"
+#include "glayout/projection.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // Undirected shortest-path stress: graph edge orientation affects neither
 // distances nor weights. Connected pairs at hop distance h contribute
@@ -115,4 +115,4 @@ StressStatus layout_stress_smacof(const Graph& graph, const Layout& seed,
                                   StressResult& out,
                                   const StressOptions& options = {});
 
-} // namespace graphlayout
+} // namespace glayout

@@ -1,4 +1,4 @@
-#include "graphlayout/projection.h"
+#include "glayout/projection.h"
 #include "tinytest.hpp"
 
 #include <algorithm>
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 
@@ -52,7 +52,7 @@ Layout projected(const Graph& g, const Layout& desired,
 }
 }
 
-suite("graphlayout projection") {
+suite("glayout projection") {
     it("projects layouts onto their constraints") {
 
         {

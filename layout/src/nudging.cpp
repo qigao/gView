@@ -1,4 +1,4 @@
-#include "graphlayout/nudging.h"
+#include "glayout/nudging.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 constexpr double kMaxCoordinate = 1.0e11;
@@ -292,4 +292,4 @@ RouteStatus route_orthogonal_nudged(const Layout& layout,
     return {};
 }
 
-} // namespace graphlayout
+} // namespace glayout

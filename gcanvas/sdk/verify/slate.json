@@ -13,7 +13,7 @@
     "${envPath:GCANVAS_SDK_ROOT}/share/slate/gcanvas_svg/pkg.json",
     "${envPath:GCANVAS_SDK_ROOT}/share/slate/gcanvas_font_discovery/pkg.json",
     "${envPath:GCANVAS_SDK_ROOT}/share/slate/gcanvas_freetype/pkg.json",
-    "${envPath:GCANVAS_SDK_ROOT}/share/slate/graphlayout/pkg.json",
+    "${envPath:GCANVAS_SDK_ROOT}/share/slate/glayout/pkg.json",
     "${envPath:GCANVAS_SDK_ROOT}/share/slate/tango/pkg.json",
     "${envPath:GCANVAS_SDK_ROOT}/share/slate/tango_test_headers/pkg.json"
   ],

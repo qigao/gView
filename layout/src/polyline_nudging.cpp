@@ -1,4 +1,4 @@
-#include "graphlayout/polyline_nudging.h"
+#include "glayout/polyline_nudging.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace {
 
 using Real = long double;
@@ -238,4 +238,4 @@ RouteStatus route_polyline_nudged(
     return {};
 }
 
-} // namespace graphlayout
+} // namespace glayout

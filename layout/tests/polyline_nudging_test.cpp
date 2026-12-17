@@ -1,4 +1,4 @@
-#include "graphlayout/polyline_nudging.h"
+#include "glayout/polyline_nudging.h"
 #include "tinytest.hpp"
 
 #include <cmath>
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 Layout boxes(std::initializer_list<PlacedNode> nodes){Layout l;l.nodes=nodes;return l;}
@@ -28,7 +28,7 @@ void validate(const Layout& l,const std::vector<RouteRequest>& req,const Routes&
 }
 }
 
-suite("graphlayout polyline nudging") {
+suite("glayout polyline nudging") {
     it("nudges polylines without breaking geometry") {
 
     {

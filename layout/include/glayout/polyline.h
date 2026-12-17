@@ -1,11 +1,11 @@
 #pragma once
 
-#include "graphlayout/orthogonal.h" // Shared port, point, route and status contracts only.
+#include "glayout/orthogonal.h" // Shared port, point, route and status contracts only.
 
 #include <cstddef>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 
 // Independent obstacle-avoiding polyline routing. Unlike orthogonal A*, the
 // interior path may contain arbitrary straight-line segments. The objective is
@@ -64,4 +64,4 @@ RouteStatus validate_polyline_routes(const Layout& layout,
                                       const Routes& routes,
                                       const PolylineOptions& options = {});
 
-} // namespace graphlayout
+} // namespace glayout

@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace graphlayout {
+namespace glayout {
 namespace detail {
 
 // A Laplacian majorization step solves V X = B(Z) Z, where V is the
@@ -279,4 +279,4 @@ StressStatus layout_stress_smacof(const Graph& graph, const Layout& seed,
     return finalize(graph, opt, pairs, std::move(current), energy, candidate, out);
 }
 
-} // namespace graphlayout
+} // namespace glayout

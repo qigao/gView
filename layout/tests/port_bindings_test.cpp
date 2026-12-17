@@ -1,4 +1,4 @@
-#include "graphlayout/port_bindings.h"
+#include "glayout/port_bindings.h"
 #include "tinytest.hpp"
 
 #include <algorithm>
@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 void close(double a, double b, const char* why) {
@@ -16,7 +16,7 @@ void close(double a, double b, const char* why) {
 }
 } // namespace
 
-suite("graphlayout port bindings") {
+suite("glayout port bindings") {
     it("binds measured named ports to node sides") {
 
         Layout l;

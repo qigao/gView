@@ -3,7 +3,7 @@
 ## Project Structure
 
 - `gcanvas/` implements OpenGL, OpenGL ES, and Vulkan, with MoltenVK on macOS. Public headers are in `include/gcanvas/`, implementations and shaders are in `src/` and `shaders/`, and tests and examples have their own directories.
-- `layout/` provides renderer-independent graph placement, routing, and optimization. Its public headers are in `include/graphlayout/`, with implementations in `src/`, tests in `tests/`, and benchmarks in `benchmarks/`.
+- `layout/` provides renderer-independent graph placement, routing, and optimization. Its public headers are in `include/glayout/`, with implementations in `src/`, tests in `tests/`, and benchmarks in `benchmarks/`.
 - `tango/` provides the C11 terminal renderer, input, widgets, and event loop. Its public headers are in `include/`, implementation is in `src/`, and the native tests are in `tests/`.
 - `tools/gcanvas-shaderc/` contains the offline shader compiler and the `gcanvas_shader_assets` generation target. Slate registers it through `moduleFiles`.
 
@@ -45,10 +45,10 @@ Use C++17, four-space indentation, and snake_case for functions and filenames. F
 
 ## Testing
 
-Native gCanvas and GraphLayout tests import TinyTest from the SaltsBase SDK. On the first test run for a build directory, Slate uses `curl` to download the pinned SDK for the target platform and ABI, checks its SHA-256 digest, and caches it in the build directory.
+Native gCanvas and gLayout tests import TinyTest from the SaltsBase SDK. On the first test run for a build directory, Slate uses `curl` to download the pinned SDK for the target platform and ABI, checks its SHA-256 digest, and caches it in the build directory.
 
 Extend the standalone test executables, following names such as `layered_test.cpp`. Cover deterministic geometry and invalid inputs for layout. Restore `--x-feature=vulkan` for renderer tests. Run `slate test --preset vulkan --label gcanvas` to include the public API contract and the GPU pixel suites registered for the platform. On macOS, install MoltenVK and set `VK_DRIVER_FILES` to its driver manifest if needed. macOS registers the Vulkan pixel suite.
 
 ## Commits and Pull Requests
 
-Follow the short, imperative subjects in the NanoGUI history, such as `fix(graphlayout): retain small root discriminants` and `feat(gcanvas): connect native Cocoa marked-text sessions to Window`. In pull requests, identify affected modules, link related issues, and include test commands and results. Attach screenshots for visible rendering changes.
+Follow the short, imperative subjects in the NanoGUI history, such as `fix(glayout): retain small root discriminants` and `feat(gcanvas): connect native Cocoa marked-text sessions to Window`. In pull requests, identify affected modules, link related issues, and include test commands and results. Attach screenshots for visible rendering changes.

@@ -1,6 +1,6 @@
 // A repeatable graph-algorithm comparison; all graph models and seeds are
 // deterministic. Timings describe one machine, not cross-platform guarantees.
-#include "graphlayout/stress.h"
+#include "glayout/stress.h"
 
 #include <chrono>
 #include <cmath>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 
 namespace {
 struct Fixture { Graph graph; Layout seed; };

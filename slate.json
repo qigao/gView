@@ -1,5 +1,5 @@
 {
-  "version": "0.0.16",
+  "version": "0.0.17",
   "include": ["slates/Platforms.json"],
   "moduleFiles": ["tools/gcanvas-shaderc/module.json", "slates/TestDependencies.json"],
   "modules": ["gcanvas", "layout", "tango"],

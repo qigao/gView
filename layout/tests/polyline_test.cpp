@@ -1,6 +1,6 @@
-#include "graphlayout/polyline.h"
+#include "glayout/polyline.h"
 #include "tinytest.hpp"
-#include "graphlayout/orthogonal.h"
+#include "glayout/orthogonal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-using namespace graphlayout;
+using namespace glayout;
 namespace {
 Layout layout(std::initializer_list<PlacedNode> boxes) {
     Layout result;
@@ -41,7 +41,7 @@ double length(const Route& route) {
     return s;
 }
 }
-suite("graphlayout polyline") {
+suite("glayout polyline") {
     it("routes polylines with valid geometry") {
 
         {
