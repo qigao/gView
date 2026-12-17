@@ -19,7 +19,7 @@
     "gcanvas_showcase_vulkan": {
       "kind": "header_only",
       "testOnly": true,
-      "when": { "os": ["windows", "linux", "macos"], "config": ["release"], "features": ["vulkan", "desktop"] },
+      "when": { "os": ["windows", "linux", "macos"], "config": ["release"], "features": ["gpu-test", "vulkan", "desktop"] },
       "test": {
         "program": "${artifact:gcanvas_showcase}",
         "args": ["vulkan", "--smoke"],
