@@ -7,7 +7,7 @@
           "when": { "os": "windows", "arch": "x64", "driver": "msvc" },
           "provider": {
             "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-windows-msvc-x64.tar",
-            "sha256": "2a58b5a9e027bbddd2cc9cebe3104747c32636598f345cec2c0fed58498c34a7",
+            "sha256": "b130f334a78db78cd008e483413169d93cbe418b94d0f6bd1e8779694e41e023",
             "file": "share/slate/tinytest/pkg.json"
           }
         },
@@ -15,7 +15,7 @@
           "when": { "os": "windows", "arch": "x64", "driver": "llvm-mingw" },
           "provider": {
             "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-windows-llvm-mingw-x64.tar",
-            "sha256": "3ae8f64c08afc8367fc4da9b3da2d688796857264fe688387b5bf6ffcffc1d37",
+            "sha256": "7caeef823397cbf673e811c51a4730246fc535dea6984e22fa0fa5187076fc89",
             "file": "share/slate/tinytest/pkg.json"
           }
         },
@@ -23,7 +23,7 @@
           "when": { "os": "windows", "arch": "arm64", "driver": "llvm-mingw" },
           "provider": {
             "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-windows-llvm-mingw-arm64.tar",
-            "sha256": "8a60deb8898206829012c591abc5df15cac22979c5de39801871bf22d14a761e",
+            "sha256": "996f39271613c354ffa0744c22eca77491083c675f0b6fb7551ea558ca51a483",
             "file": "share/slate/tinytest/pkg.json"
           }
         },
@@ -31,7 +31,7 @@
           "when": { "os": "linux", "arch": "x64" },
           "provider": {
             "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-linux-clang-x64.tar",
-            "sha256": "423f31875b71daa7285ac18de85d9543dee1aa23961436bc96cafe31208fe437",
+            "sha256": "748dbec6d83ac5dbe9d693527232d865a2c297f7ad6f6925f31c955820ca280e",
             "file": "share/slate/tinytest/pkg.json"
           }
         },
@@ -39,7 +39,7 @@
           "when": { "os": "linux", "arch": "arm64" },
           "provider": {
             "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-linux-clang-arm64.tar",
-            "sha256": "515d51d53cf9379e0b630a5e2889c881bf70c73b894a3dbd6793cbb7b20589ed",
+            "sha256": "8f9dd2c9455c512b749c1d9c9e4ef44445b254bf1987f8afea0d046f81175d82",
             "file": "share/slate/tinytest/pkg.json"
           }
         },
@@ -47,7 +47,7 @@
           "when": { "os": "macos", "arch": "arm64" },
           "provider": {
             "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-macos-clang-arm64.tar",
-            "sha256": "dc1f0b11091c665907f1c92fe00f04473e5fce5f2e1b9196c289c2d777839cae",
+            "sha256": "f704d82967a52072437a4370ecc8ed2942dd65f11bc26af7dd88d660435e7764",
             "file": "share/slate/tinytest/pkg.json"
           }
         },
@@ -55,7 +55,7 @@
           "when": { "os": "android", "arch": "x64" },
           "provider": {
             "url": "https://github.com/qigao/salts-base/releases/download/v0.1.17/salts-base-0.1.17-android-x64.tar",
-            "sha256": "bd360cafcb972518cd38554a1886298f48ea4030969d78c89d4c9f217553b4bf",
+            "sha256": "14f42a13213ae0b704ef1d2304807d2acae235c22cbbff5563f65bd19353c998",
             "file": "share/slate/tinytest/pkg.json"
           }
         }

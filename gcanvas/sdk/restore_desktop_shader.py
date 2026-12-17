@@ -13,12 +13,12 @@ INPUTS = {
     "salts-base": (
         "0.1.17",
         {
-            "windows-llvm-mingw-x64": "3ae8f64c08afc8367fc4da9b3da2d688796857264fe688387b5bf6ffcffc1d37",
-            "windows-llvm-mingw-arm64": "8a60deb8898206829012c591abc5df15cac22979c5de39801871bf22d14a761e",
-            "windows-msvc-x64": "2a58b5a9e027bbddd2cc9cebe3104747c32636598f345cec2c0fed58498c34a7",
-            "linux-clang-x64": "423f31875b71daa7285ac18de85d9543dee1aa23961436bc96cafe31208fe437",
-            "linux-clang-arm64": "515d51d53cf9379e0b630a5e2889c881bf70c73b894a3dbd6793cbb7b20589ed",
-            "macos-clang-arm64": "dc1f0b11091c665907f1c92fe00f04473e5fce5f2e1b9196c289c2d777839cae",
+            "windows-llvm-mingw-x64": "7caeef823397cbf673e811c51a4730246fc535dea6984e22fa0fa5187076fc89",
+            "windows-llvm-mingw-arm64": "996f39271613c354ffa0744c22eca77491083c675f0b6fb7551ea558ca51a483",
+            "windows-msvc-x64": "b130f334a78db78cd008e483413169d93cbe418b94d0f6bd1e8779694e41e023",
+            "linux-clang-x64": "748dbec6d83ac5dbe9d693527232d865a2c297f7ad6f6925f31c955820ca280e",
+            "linux-clang-arm64": "8f9dd2c9455c512b749c1d9c9e4ef44445b254bf1987f8afea0d046f81175d82",
+            "macos-clang-arm64": "f704d82967a52072437a4370ecc8ed2942dd65f11bc26af7dd88d660435e7764",
         },
     ),
     "cmeta": (
