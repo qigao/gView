@@ -1,5 +1,5 @@
 {
-  "version": "0.0.17",
+  "version": "0.0.18",
   "include": ["slates/Platforms.json"],
   "moduleFiles": ["tools/gcanvas-shaderc/module.json", "slates/TestDependencies.json"],
   "modules": ["gcanvas", "layout", "tango"],
@@ -116,6 +116,7 @@
       "toolchain": "llvm-mingw-x64"
     },
     "sdk": { "inherits": "release", "config": "sdk", "features": ["shader", "svg", "tango"] },
+    "sdk-metal": { "inherits": "sdk", "targetPlatform": "macos-arm64", "features": ["metal"] },
     "sdk-mingw": { "inherits": "release-mingw", "config": "sdk", "features": ["shader", "svg", "tango"] },
     "tango": {
       "config": "tango",
@@ -142,6 +143,7 @@
     },
     "gpu": { "inherits": "release", "features": ["gpu-test"] },
     "vulkan": { "inherits": "gpu" },
+    "metal": { "inherits": "optimized", "config": "release", "targetPlatform": "macos-arm64", "features": ["desktop", "metal"] },
     "opengl": { "inherits": "optimized", "config": "release", "features": ["desktop", "opengl", "gpu-test"] },
     "shader-vulkan": { "inherits": "vulkan", "features": ["shader"] },
     "svg": { "inherits": "optimized", "config": "release", "features": ["svg"] },

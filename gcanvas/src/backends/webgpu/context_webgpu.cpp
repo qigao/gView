@@ -1,10 +1,12 @@
 #include "gcanvas/backends/webgpu.hpp"
 
 #include "canvas_shader.hpp"
+#include "frontend/quad_context.hpp"
 #include "image_webgpu.hpp"
 #include "layer_region_plan.hpp"
 #include "path_tessellator.hpp"
 #include "resources.hpp"
+#include "rhi/packet_device.hpp"
 #include "text_glyph_layout.hpp"
 #include "utf8.hpp"
 
@@ -22,65 +24,10 @@ namespace gcanvas::webgpu
 {
 namespace
 {
+using namespace frontend::quad;
 constexpr auto stencil_format = wgpu::TextureFormat::Stencil8;
 constexpr auto layer_format = wgpu::TextureFormat::RGBA8Unorm;
 constexpr std::uint32_t msaa_sample_count = 4;
-constexpr std::size_t max_layer_depth = 16;
-constexpr std::uint32_t path_bit = 1;
-constexpr std::uint32_t clip_bit = 2;
-constexpr std::array<float, 4> full_uv{0, 0, 1, 1};
-constexpr std::uint8_t white_pixel[] = {255, 255, 255, 255};
-
-enum class Pipeline
-{
-    Paint,
-    PaintClip,
-    PaintPath,
-    PaintPathClip,
-    InvertPath,
-    SetPath,
-    ClearPath,
-    WriteClip,
-    Composite,
-    CompositeClip,
-    Count
-};
-
-struct Quad
-{
-    std::array<float, 4> top;
-    std::array<float, 4> bottom;
-    std::array<float, 4> uv;
-    std::array<float, 4> color;
-    std::array<float, 4> radii{};
-    std::array<float, 4> shape{};  // logical width, height, stroke width and shape
-    std::array<float, 4> effect{}; // tint mode or inset spread, blur, inset offset
-};
-
-struct Draw
-{
-    Pipeline pipeline;
-    std::uint32_t reference;
-    LayerPixelRect scissor;
-    const WebGpuImage *image;
-    std::uint32_t first;
-    std::uint32_t count;
-};
-
-struct RenderPass
-{
-    std::size_t depth;
-    std::size_t first_draw;
-    bool clear;
-};
-
-struct LayerScope
-{
-    LayerPixelRect parent_scissor;
-    bool parent_convex;
-    float opacity;
-};
-
 struct LayerTarget
 {
     wgpu::TextureView color;
@@ -102,26 +49,7 @@ bool is_composite(Pipeline pipeline)
     return pipeline == Pipeline::Composite || pipeline == Pipeline::CompositeClip;
 }
 
-std::array<float, 4> repeated_radius(float radius)
-{
-    return {radius, radius, radius, radius};
-}
-
-color with_alpha(color base, float alpha)
-{
-    return color(base.rf(), base.gf(), base.bf(), alpha);
-}
-
-std::array<float, 4> source_uv(const Image &image, float x, float y, float width, float height)
-{
-    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(x + width) ||
-        !std::isfinite(y + height))
-        throw std::invalid_argument("gCanvas WebGPU image source rectangle must be finite");
-    return {x / image.get_width(), y / image.get_height(), (x + width) / image.get_width(),
-            (y + height) / image.get_height()};
-}
-
-class WebGpuContext final : public Context
+class WebGpuContext final : public QuadContext, public rhi::PacketDevice<WebGpuImage>
 {
   public:
     explicit WebGpuContext(const CreateInfo &info);
@@ -131,53 +59,6 @@ class WebGpuContext final : public Context
     {
         return Backend::WebGPU;
     }
-    void stroke_rect(float x, float y, float w, float h) override;
-    void stroke_rounded_rect(float x, float y, float w, float h, float radius) override;
-    void stroke_rounded_rect(float x, float y, float w, float h, float nw, float ne, float se,
-                             float sw) override;
-    void stroke_circle(float x, float y, float radius) override;
-    void stroke_ellipse(float x, float y, float rx, float ry) override;
-    void fill_rect(float x, float y, float w, float h) override;
-    void fill_rounded_rect(float x, float y, float w, float h, float radius) override;
-    void fill_rounded_rect(float x, float y, float w, float h, float nw, float ne, float se,
-                           float sw) override;
-    void fill_circle(float x, float y, float radius) override;
-    void fill_ellipse(float x, float y, float rx, float ry) override;
-
-    void draw_text(float x, float y, std::string text) override;
-    void draw_text(float x, float y, std::u32string text) override;
-    void draw_text(float x, float y, std::string text, const Transform &transform) override;
-    void draw_text(float x, float y, std::u32string text, const Transform &transform) override;
-    void draw_image(float x, float y, float w, float h, Image &image, bool tint) override;
-    void draw_image(float x, float y, float w, float h, Image &image, const Transform &transform,
-                    bool tint) override;
-    void draw_image(float x, float y, float w, float h, Image &image, float sx, float sy, float sw,
-                    float sh, bool tint) override;
-    void draw_rounded_image(float x, float y, float w, float h, Image &image, float radius,
-                            bool tint) override;
-    void draw_rounded_image(float x, float y, float w, float h, Image &image, float nw, float ne,
-                            float se, float sw, bool tint) override;
-    void draw_rounded_image(float x, float y, float w, float h, Image &image, float nw, float ne,
-                            float se, float sw, float sx, float sy, float source_w, float source_h,
-                            bool tint) override;
-
-    void draw_circle_shadow(float x, float y, float radius, float blur) override;
-    void draw_rect_shadow(float x, float y, float w, float h, float blur) override;
-    void draw_rounded_rect_shadow(float x, float y, float w, float h, float radius,
-                                  float blur) override;
-    void draw_rounded_rect_shadow(float x, float y, float w, float h, float nw, float ne, float se,
-                                  float sw, float blur) override;
-
-    void set_clear_color(color value) override
-    {
-        _clear_color = value;
-    }
-    void set_rect_mask(float x, float y, float w, float h) override;
-    void set_convex_mask(const std::vector<vec2> &vertices) override;
-    void remove_rect_mask() override;
-    LayerLimits layer_limits() const noexcept override;
-    void begin_layer(float opacity) override;
-    void end_layer() override;
     void draw_frame() override;
     void present_frame() override
     {
@@ -202,48 +83,16 @@ class WebGpuContext final : public Context
         register_image(image);
     }
     void prepare() override;
-    void submit_path_geometry(const detail::PathGeometry &geometry) override;
-    void draw_tessellated_path_blur(const Path &path, const Paint &paint, float line_width,
-                                    const ShadowKernel &kernel, float source_alpha,
-                                    const Transform &transform) override;
-    void draw_text_alpha_mask(float x, float y, std::u32string text, float erosion,
-                              const Transform &transform) override;
-    void draw_image_alpha_mask(float x, float y, float w, float h, Image &image, float erosion,
-                               const Transform &transform) override;
-    void draw_tessellated_path_eroded_shadow(const Path &, float, const ShadowKernel &,
-                                             const Transform &) override;
-    void draw_tessellated_path_inset_shadow(const Path &, float, float, float, const ShadowKernel &,
-                                            float, const Transform &) override;
-    void draw_text_inset_alpha_mask(float, float, std::u32string, float, float, float,
-                                    const Transform &) override;
-    void draw_image_inset_alpha_mask(float, float, float, float, Image &, float, float, float,
-                                     const Transform &) override;
-    void draw_inset_shadow(const InsetShadow &shadow) override;
-
     void create_pipelines(TargetAlphaMode alpha);
     void prepare_layer_targets();
-    void encode_pass(const wgpu::CommandEncoder &encoder, const wgpu::TextureView &canvas,
-                     RenderPass segment, std::size_t last_draw);
-    void shape(float x, float y, float w, float h, std::array<float, 4> radii, color value,
-               bool ellipse, float stroke, float blur = 0);
-    void image_quad(float x, float y, float w, float h, Image &image, const Transform &transform,
-                    std::array<float, 4> uv, float tint_mode, std::array<float, 4> radii = {});
-    void text_quads(float x, float y, const std::u32string &text, const Transform &transform,
-                    bool mask);
-    void path_geometry(const detail::PathGeometry &geometry, float opacity);
-    ImageQuad device_quad(const detail::MeshQuad &mesh) const;
-    Quad make_quad(const ImageQuad &geometry, color value = color(255, 255, 255),
-                   std::array<float, 4> uv = full_uv) const;
-    void ensure_quad_capacity(std::size_t count) const;
-    void record(Quad quad, Pipeline pipeline, std::uint32_t reference,
-                const WebGpuImage *image = nullptr);
-    void paint(Quad quad, const WebGpuImage *image = nullptr);
     void discard_draws() noexcept;
-    LayerPixelRect full_rect() const
-    {
-        return {0, 0, _width, _height};
-    }
-
+    void encode_pass(const wgpu::CommandEncoder &encoder, const wgpu::TextureView &canvas,
+                     const rhi::RenderPassCmd &segment);
+    bool frame_pending() const noexcept override { return bool(frame_texture_); }
+    std::size_t retained_layers() const noexcept override { return layer_targets_.size(); }
+    void ensure_quad_capacity(std::size_t count) const override;
+    void record(Quad quad, Pipeline pipeline, std::uint32_t reference,
+                const Image *image) override;
     std::string selector_;
     wgpu::Instance instance_;
     wgpu::Device device_;
@@ -259,22 +108,26 @@ class WebGpuContext final : public Context
     using Pipelines = std::array<wgpu::RenderPipeline, static_cast<std::size_t>(Pipeline::Count)>;
     Pipelines canvas_pipelines_;
     Pipelines layer_pipelines_;
-    WebGpuImage white_{1, 1, 4, white_pixel, sizeof(white_pixel), {}};
+    void upload_packet_texture(WebGpuImage &image) override
+    {
+        register_image(&image);
+    }
+    void encode_packet(const rhi::FramePacket &, rhi::SurfaceTarget &) override;
+    wgpu::Buffer primitive_instances_, globals_;
+    wgpu::BindGroupLayout primitive_layout_;
+    std::uint64_t primitive_capacity_ = 0;
+    struct Binding
+    {
+        wgpu::BindGroup regular, primitive;
+    };
     std::vector<Quad> quads_;
-    std::vector<Draw> draws_;
-    std::vector<RenderPass> passes_;
-    std::array<LayerScope, max_layer_depth> layers_{};
+    std::vector<Binding> bindings_;
     std::vector<LayerTarget> layer_targets_;
-    std::size_t layer_depth_ = 0;
-    std::size_t layer_count_ = 0;
-    std::size_t layer_peak_ = 0;
-    LayerPixelRect scissor_{};
-    bool convex_clip_ = false;
     std::weak_ptr<ReadbackRequest> pending_readback_;
 };
 
 WebGpuContext::WebGpuContext(const CreateInfo &info)
-    : Context(info.metrics, info.resource_limits),
+    : QuadContext(info.metrics, info.resource_limits),
       selector_(info.canvas_selector ? info.canvas_selector : ""), instance_(info.instance),
       device_(info.device)
 {
@@ -302,7 +155,11 @@ WebGpuContext::WebGpuContext(const CreateInfo &info)
     format_ = capabilities.formats[0];
 
     create_pipelines(info.target_alpha);
-    register_image(&white_);
+    device_limits_.max_texture_size = limits_.maxTextureDimension2D;
+    device_limits_.uniform_offset_alignment = limits_.minUniformBufferOffsetAlignment;
+    device_limits_.texture_row_alignment = 256;
+    device_limits_.frame_slots = 1;
+    fallback_ = createTexture({}, white_pixel);
     prepare();
     resize_context(width, height);
 }
@@ -331,11 +188,48 @@ void WebGpuContext::create_pipelines(TargetAlphaMode alpha)
     layout_descriptor.bindGroupLayoutCount = 1;
     layout_descriptor.bindGroupLayouts = &textures_;
     const auto layout = device_.CreatePipelineLayout(&layout_descriptor);
+    wgpu::BindGroupLayoutEntry slots[6]{};
+    for (unsigned i = 0; i < 6; ++i)
+    {
+        slots[i].binding = i;
+        slots[i].visibility = i ? wgpu::ShaderStage::Fragment : wgpu::ShaderStage::Vertex;
+        if (i < 2)
+        {
+            slots[i].buffer.type = wgpu::BufferBindingType::Uniform;
+            slots[i].buffer.minBindingSize =
+                i ? sizeof(frontend::AnalyticParams) : sizeof(frontend::PassGlobals);
+        }
+        else if (i < 4)
+        {
+            slots[i].texture.sampleType = wgpu::TextureSampleType::Float;
+            slots[i].texture.viewDimension = wgpu::TextureViewDimension::e2D;
+        }
+        else
+            slots[i].sampler.type = wgpu::SamplerBindingType::Filtering;
+    }
+    bind_group.entries = slots;
+    bind_group.entryCount = 6;
+    primitive_layout_ = device_.CreateBindGroupLayout(&bind_group);
+    layout_descriptor.bindGroupLayouts = &primitive_layout_;
+    const auto primitive_layout = device_.CreatePipelineLayout(&layout_descriptor);
+    wgpu::BufferDescriptor globals{};
+    globals.size = 256 + sizeof(frontend::AnalyticParams);
+    globals.usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst;
+    globals_ = device_.CreateBuffer(&globals);
+    const frontend::AnalyticParams params{};
+    device_.GetQueue().WriteBuffer(globals_, 256, &params, sizeof(params));
     wgpu::ShaderSourceWGSL source{};
     source.code = canvas_shader;
     wgpu::ShaderModuleDescriptor shader_descriptor{};
     shader_descriptor.nextInChain = &source;
     const auto shader = device_.CreateShaderModule(&shader_descriptor);
+    const auto module = [&](std::string_view text) {
+        source.code = wgpu::StringView(text.data(), text.size());
+        return device_.CreateShaderModule(&shader_descriptor);
+    };
+    const auto &rect = shader_asset(analytic_), &glyph = shader_asset(glyph_);
+    const auto rect_vs = module(rect.wgsl_vert), rect_fs = module(rect.wgsl_frag);
+    const auto text_vs = module(glyph.wgsl_vert), text_fs = module(glyph.wgsl_frag);
 
     constexpr std::array<std::size_t, 7> offsets{
         offsetof(Quad, top),   offsetof(Quad, bottom), offsetof(Quad, uv),    offsetof(Quad, color),
@@ -395,6 +289,24 @@ void WebGpuContext::create_pipelines(TargetAlphaMode alpha)
         pipeline.fragment = &fragment;
         pipeline.depthStencil = &stencil;
         pipeline.multisample.count = msaa_sample_count;
+        auto vertices = instance_layout;
+        const bool text = kind == Pipeline::Glyph || kind == Pipeline::GlyphClip;
+        if (text || kind == Pipeline::Analytic || kind == Pipeline::AnalyticClip)
+        {
+            vertices.arrayStride =
+                text ? sizeof(frontend::GlyphVertex) : sizeof(frontend::AnalyticInstance);
+            vertices.attributeCount = text ? 5 : 6;
+            vertices.stepMode =
+                text ? wgpu::VertexStepMode::Vertex : wgpu::VertexStepMode::Instance;
+            pipeline.layout = primitive_layout;
+            pipeline.vertex.buffers = &vertices;
+            pipeline.vertex.module = text ? text_vs : rect_vs;
+            pipeline.vertex.entryPoint = "vsMain";
+            pipeline.primitive.topology = text ? wgpu::PrimitiveTopology::TriangleList
+                                               : wgpu::PrimitiveTopology::TriangleStrip;
+            fragment.module = text ? text_fs : rect_fs;
+            fragment.entryPoint = "fsMain";
+        }
         pipelines[static_cast<std::size_t>(kind)] = device_.CreateRenderPipeline(&pipeline);
     };
     const auto create_set = [&](Pipelines &pipelines, wgpu::TextureFormat format,
@@ -413,6 +325,10 @@ void WebGpuContext::create_pipelines(TargetAlphaMode alpha)
         add(Pipeline::WriteClip, 0, clip_bit, Op::Replace);
         add(Pipeline::Composite, 0, 0, Op::Keep);
         add(Pipeline::CompositeClip, clip_bit, 0, Op::Keep);
+        add(Pipeline::Analytic, 0, 0, Op::Keep);
+        add(Pipeline::AnalyticClip, clip_bit, 0, Op::Keep);
+        add(Pipeline::Glyph, 0, 0, Op::Keep);
+        add(Pipeline::GlyphClip, clip_bit, 0, Op::Keep);
     };
     create_set(canvas_pipelines_, format_, alpha);
     if (format_ == layer_format && alpha == TargetAlphaMode::PremultipliedSourceOver)
@@ -472,6 +388,17 @@ void WebGpuContext::draw_frame()
     if (frame_texture_)
         return;
     prepare_layer_targets();
+    auto packet = graph_.finish({});
+    packet.vertex_bytes = {reinterpret_cast<const std::uint8_t *>(quads_.data()),
+                           quads_.size() * sizeof(Quad)};
+    packet.primitive_bytes = primitives_.bytes();
+    submit(*this, packet);
+}
+
+void WebGpuContext::encode_packet(const rhi::FramePacket &packet, rhi::SurfaceTarget &surface)
+{
+    if (packet.primitive_bytes.size() > limits_.maxBufferSize)
+        throw std::length_error("WebGPU primitive buffer limit reached");
     wgpu::SurfaceTexture target{};
     surface_.GetCurrentTexture(&target);
     if (target.status != wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal &&
@@ -479,9 +406,25 @@ void WebGpuContext::draw_frame()
         throw std::runtime_error("gCanvas WebGPU could not acquire the canvas texture");
 
     const auto queue = device_.GetQueue();
-    if (!quads_.empty())
+    if (!packet.primitive_bytes.empty())
     {
-        const auto bytes = std::uint64_t(quads_.size()) * sizeof(Quad);
+        const frontend::PassGlobals globals(surface.width(), surface.height(), true);
+        queue.WriteBuffer(globals_, 0, &globals, sizeof(globals));
+        const auto bytes = packet.primitive_bytes.size();
+        if (bytes > primitive_capacity_)
+        {
+            wgpu::BufferDescriptor desc{};
+            desc.usage = wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst;
+            desc.size = std::max<std::uint64_t>(
+                bytes, std::min(primitive_capacity_ * 2, limits_.maxBufferSize));
+            primitive_instances_ = device_.CreateBuffer(&desc);
+            primitive_capacity_ = desc.size;
+        }
+        queue.WriteBuffer(primitive_instances_, 0, packet.primitive_bytes.data(), bytes);
+    }
+    if (!packet.vertex_bytes.empty())
+    {
+        const auto bytes = static_cast<std::uint64_t>(packet.vertex_bytes.size());
         if (bytes > instance_bytes_)
         {
             wgpu::BufferDescriptor descriptor{};
@@ -490,18 +433,13 @@ void WebGpuContext::draw_frame()
             instances_ = device_.CreateBuffer(&descriptor);
             instance_bytes_ = descriptor.size;
         }
-        queue.WriteBuffer(instances_, 0, quads_.data(), bytes);
+        queue.WriteBuffer(instances_, 0, packet.vertex_bytes.data(), bytes);
     }
 
     const auto encoder = device_.CreateCommandEncoder();
     const auto canvas = target.texture.CreateView();
-    RenderPass segment{0, 0, true};
-    for (const auto &next : passes_)
-    {
-        encode_pass(encoder, canvas, segment, next.first_draw);
-        segment = next;
-    }
-    encode_pass(encoder, canvas, segment, draws_.size());
+    for (const auto &segment : packet.passes)
+        encode_pass(encoder, canvas, segment);
     const auto command = encoder.Finish();
     queue.Submit(1, &command);
     frame_texture_ = std::move(target.texture);
@@ -509,22 +447,22 @@ void WebGpuContext::draw_frame()
 }
 
 void WebGpuContext::encode_pass(const wgpu::CommandEncoder &encoder,
-                                const wgpu::TextureView &canvas, RenderPass segment,
-                                std::size_t last_draw)
+                                const wgpu::TextureView &canvas, const rhi::RenderPassCmd &segment)
 {
-    if (!segment.clear && segment.first_draw == last_draw)
+    const bool clear = segment.load_action == rhi::LoadAction::Clear;
+    if (!clear && segment.batches.empty() && !segment.preserve_color_on_store)
         return;
-    const bool canvas_target = segment.depth == 0;
-    const auto *layer = canvas_target ? nullptr : &layer_targets_[segment.depth - 1];
+    const bool canvas_target = segment.layer_depth == 0;
+    const auto *layer = canvas_target ? nullptr : &layer_targets_[segment.layer_depth - 1];
     const auto &pipelines = canvas_target ? canvas_pipelines_ : layer_pipelines_;
     wgpu::RenderPassColorAttachment color_attachment{};
     color_attachment.view = canvas_target ? msaa_color_ : layer->msaa_color;
     color_attachment.resolveTarget = canvas_target ? canvas : layer->color;
-    color_attachment.loadOp = segment.clear ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
+    color_attachment.loadOp = clear ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
     color_attachment.storeOp =
-        passes_.empty() ? wgpu::StoreOp::Discard : wgpu::StoreOp::Store;
+        segment.preserve_color_on_store ? wgpu::StoreOp::Store : wgpu::StoreOp::Discard;
     color_attachment.clearValue = {0, 0, 0, 0};
-    if (canvas_target && segment.clear)
+    if (canvas_target && clear)
     {
         const float alpha = _clear_color.af();
         color_attachment.clearValue = {_clear_color.rf() * alpha, _clear_color.gf() * alpha,
@@ -533,29 +471,43 @@ void WebGpuContext::encode_pass(const wgpu::CommandEncoder &encoder,
     wgpu::RenderPassDepthStencilAttachment stencil_attachment{};
     stencil_attachment.view = canvas_target ? stencil_ : layer->stencil;
     stencil_attachment.depthClearValue = 1.0f;
-    stencil_attachment.stencilLoadOp = color_attachment.loadOp;
+    stencil_attachment.stencilLoadOp =
+        segment.load_stencil ? wgpu::LoadOp::Load : wgpu::LoadOp::Clear;
     stencil_attachment.stencilStoreOp =
-        passes_.empty() ? wgpu::StoreOp::Discard : wgpu::StoreOp::Store;
+        segment.preserve_stencil_on_store ? wgpu::StoreOp::Store : wgpu::StoreOp::Discard;
     wgpu::RenderPassDescriptor descriptor{};
     descriptor.colorAttachmentCount = 1;
     descriptor.colorAttachments = &color_attachment;
     descriptor.depthStencilAttachment = &stencil_attachment;
 
     const auto pass = encoder.BeginRenderPass(&descriptor);
-    if (segment.first_draw != last_draw)
-        pass.SetVertexBuffer(0, instances_);
-    for (std::size_t index = segment.first_draw; index < last_draw; ++index)
+    const auto &white = texture(fallback_);
+    for (const auto &draw : segment.batches)
     {
-        const auto &draw = draws_[index];
-        pass.SetPipeline(pipelines[static_cast<std::size_t>(draw.pipeline)]);
-        pass.SetStencilReference(draw.reference);
-        pass.SetScissorRect(draw.scissor.x0, draw.scissor.y0, draw.scissor.x1 - draw.scissor.x0,
-                            draw.scissor.y1 - draw.scissor.y0);
-        if (is_composite(draw.pipeline))
-            pass.SetBindGroup(0, layer_targets_[segment.depth].binding);
+        const auto key = rhi::PipelineKey::unpack(draw.pipeline);
+        pass.SetStencilReference(draw.stencil_reference);
+        pass.SetScissorRect(draw.scissor.x, draw.scissor.y, draw.scissor.width,
+                            draw.scissor.height);
+        const auto id = draw.texture_binding;
+        if (key.shader.generation)
+        {
+            const bool text = key.vertex_layout == rhi::VertexLayout::MsdfGlyphVertex;
+            const auto kind = text
+                                  ? (key.clip_active ? Pipeline::GlyphClip : Pipeline::Glyph)
+                                  : (key.clip_active ? Pipeline::AnalyticClip : Pipeline::Analytic);
+            pass.SetPipeline(pipelines[static_cast<std::size_t>(kind)]);
+            pass.SetVertexBuffer(0, primitive_instances_, draw.vertex_byte_offset);
+            pass.SetBindGroup(0, id ? bindings_[id - 1].primitive : white.primitive_binding());
+            pass.Draw(text ? 6 * draw.instance_count : 4, text ? 1 : draw.instance_count);
+            continue;
+        }
+        pass.SetVertexBuffer(0, instances_);
+        pass.SetPipeline(pipelines[key.shader.index]);
+        if (is_composite(static_cast<Pipeline>(key.shader.index)))
+            pass.SetBindGroup(0, layer_targets_[segment.layer_depth].binding);
         else
-            pass.SetBindGroup(0, draw.image ? draw.image->binding() : white_.binding());
-        pass.Draw(6, draw.count, 0, draw.first);
+            pass.SetBindGroup(0, id ? bindings_[id - 1].regular : white.binding());
+        pass.Draw(6, draw.instance_count, 0, draw.first_instance);
     }
     pass.End();
 }
@@ -563,8 +515,9 @@ void WebGpuContext::encode_pass(const wgpu::CommandEncoder &encoder,
 void WebGpuContext::discard_draws() noexcept
 {
     quads_.clear();
-    draws_.clear();
-    passes_.clear();
+    primitives_.reset(_width, _height);
+    graph_.reset();
+    bindings_.clear();
     layer_depth_ = 0;
     layer_count_ = 0;
     layer_peak_ = 0;
@@ -664,16 +617,6 @@ void WebGpuContext::set_vsync(bool enabled)
         throw std::logic_error("gCanvas WebGPU presentation timing is browser-managed");
 }
 
-Quad WebGpuContext::make_quad(const ImageQuad &geometry, color value, std::array<float, 4> uv) const
-{
-    return {{geometry.top_left.get_x(), geometry.top_left.get_y(), geometry.top_right.get_x(),
-             geometry.top_right.get_y()},
-            {geometry.bottom_left.get_x(), geometry.bottom_left.get_y(),
-             geometry.bottom_right.get_x(), geometry.bottom_right.get_y()},
-            uv,
-            {value.rf(), value.gf(), value.bf(), value.af()}};
-}
-
 void WebGpuContext::ensure_quad_capacity(std::size_t count) const
 {
     const auto maximum = std::min<std::uint64_t>(limits_.maxBufferSize / sizeof(Quad),
@@ -683,141 +626,75 @@ void WebGpuContext::ensure_quad_capacity(std::size_t count) const
 }
 
 void WebGpuContext::record(Quad quad, Pipeline pipeline, std::uint32_t reference,
-                           const WebGpuImage *image)
+                           const Image *source)
 {
+    const auto *image = static_cast<const WebGpuImage *>(source);
     if (scissor_.empty())
         return;
     ensure_quad_capacity(1);
     const auto first = static_cast<std::uint32_t>(quads_.size());
-    quads_.push_back(quad);
-    if (!draws_.empty() && (passes_.empty() || draws_.size() > passes_.back().first_draw))
+    const bool paint_pipeline = pipeline == Pipeline::Paint || pipeline == Pipeline::PaintClip;
+    const bool text = paint_pipeline && image && quad.shape[3] == 0 && quad.effect[0] == 3;
+    const bool rect =
+        paint_pipeline && !image && quad.shape[3] == 1 && quad.shape[2] == 0 && quad.effect[1] == 0;
+    const auto old_offset = primitives_.offset();
+    rhi::UnpackedPipelineKey key;
+    key.shader.index = static_cast<std::uint16_t>(pipeline);
+    key.sample_count = msaa_sample_count;
+    if (rect || text)
     {
-        auto &last = draws_.back();
-        if (last.pipeline == pipeline && last.reference == reference && last.image == image &&
-            last.scissor == scissor_)
+        key.shader = text ? glyph_ : analytic_;
+        key.vertex_layout =
+            text ? rhi::VertexLayout::MsdfGlyphVertex : rhi::VertexLayout::AnalyticInstance;
+        key.clip_active = pipeline == Pipeline::PaintClip;
+    }
+    rhi::DrawBatch batch;
+    batch.pipeline = rhi::PipelineKey::pack(key);
+    batch.stencil_reference = reference;
+    batch.first_instance = first;
+    batch.vertex_byte_offset = old_offset;
+    batch.scissor = {scissor_.x0, scissor_.y0, scissor_.x1 - scissor_.x0,
+                     scissor_.y1 - scissor_.y0};
+    const auto previous_size = bindings_.size();
+    try
+    {
+        if (rect || text)
         {
-            ++last.count;
+            auto radii = quad.radii;
+            if (rect)
+            {
+                const auto scale = (quad.top[2] - quad.top[0]) * _width * .5f / quad.shape[0];
+                for (auto &radius : radii)
+                    radius *= scale;
+            }
+            primitives_.append(
+                {quad.top, quad.bottom, quad.uv, quad.color, radii, text ? quad.effect[1] : 0.f});
+        }
+        else
+            quads_.push_back(quad);
+        if (image)
+        {
+            // Retain the exact binding sampled by this draw across later image updates.
+            if (bindings_.empty() || bindings_.back().regular.Get() != image->binding().Get())
+                bindings_.push_back({image->binding(), image->primitive_binding()});
+            batch.texture_binding = static_cast<std::uint32_t>(bindings_.size());
+        }
+        auto *last = graph_.last_batch();
+        if (last && last->pipeline == batch.pipeline && last->stencil_reference == reference &&
+            last->texture_binding == batch.texture_binding && last->scissor == batch.scissor)
+        {
+            ++last->instance_count;
             return;
         }
-    }
-    try
-    {
-        draws_.push_back({pipeline, reference, scissor_, image, first, 1});
+        graph_.append(batch);
     }
     catch (...)
     {
-        quads_.pop_back();
+        bindings_.resize(previous_size);
+        quads_.resize(first);
+        primitives_.truncate(old_offset);
         throw;
     }
-}
-
-void WebGpuContext::paint(Quad quad, const WebGpuImage *image)
-{
-    record(quad, convex_clip_ ? Pipeline::PaintClip : Pipeline::Paint, convex_clip_ ? clip_bit : 0,
-           image);
-}
-
-void WebGpuContext::set_rect_mask(float x, float y, float w, float h)
-{
-    scissor_ = project_rect_mask(x, y, w, h);
-    convex_clip_ = false;
-}
-
-void WebGpuContext::remove_rect_mask()
-{
-    scissor_ = full_rect();
-    convex_clip_ = false;
-}
-
-void WebGpuContext::set_convex_mask(const std::vector<vec2> &vertices)
-{
-    validate_convex_mask(vertices);
-    if (vertices.empty())
-    {
-        scissor_ = {};
-        convex_clip_ = false;
-        return;
-    }
-    std::vector<vec2> projected;
-    projected.reserve(vertices.size());
-    for (const auto point : vertices)
-        projected.push_back(make_image_quad(point.get_x(), point.get_y(), 0, 0, {}).top_left);
-    ensure_quad_capacity(vertices.size() - 1);
-    scissor_ = full_rect();
-    record(make_quad(make_device_quad(0, 0, _width, _height)), Pipeline::WriteClip, 0);
-    for (std::size_t index = 1; index + 1 < projected.size(); ++index)
-        record(make_quad({projected.front(),
-                          projected[index],
-                          projected[index + 1],
-                          projected[index + 1],
-                          {}}),
-               Pipeline::WriteClip, clip_bit);
-    convex_clip_ = true;
-}
-
-LayerLimits WebGpuContext::layer_limits() const noexcept
-{
-    return {std::min(max_layer_depth, _resource_limits.max_layer_depth),
-            _resource_limits.max_layers_per_frame,
-            _resource_limits.max_layer_pixels,
-            _resource_limits.max_layer_work_pixels,
-            1,
-            layer_targets_.size()};
-}
-
-void WebGpuContext::begin_layer(float opacity)
-{
-    if (!std::isfinite(opacity) || opacity < 0 || opacity > 1)
-        throw std::invalid_argument("Layer opacity must be finite and in [0,1]");
-    if (frame_texture_)
-        throw std::logic_error("Layer requires an idle target");
-    const auto limits = layer_limits();
-    if (layer_depth_ >= limits.max_depth)
-        throw std::length_error("Layer nesting depth exceeded");
-    const auto peak = std::max({layer_targets_.size(), layer_peak_, layer_depth_ + 1});
-    const auto budget =
-        detail::check_full_layer_budget(_width, _height, peak, false, 1, layer_count_, 1,
-                                        limits.max_pixels, limits.max_work_pixels);
-    if (budget == detail::LayerFrameBudget::Target || budget == detail::LayerFrameBudget::Retained)
-        throw std::length_error("Layer target pixel budget exceeded");
-    if (layer_count_ >= limits.max_count || budget == detail::LayerFrameBudget::Work)
-        throw std::length_error("Layer frame work budget exceeded");
-
-    passes_.push_back({layer_depth_ + 1, draws_.size(), true});
-    layers_[layer_depth_++] = {scissor_, convex_clip_, opacity};
-    ++layer_count_;
-    layer_peak_ = std::max(layer_peak_, layer_depth_);
-    remove_rect_mask();
-}
-
-void WebGpuContext::end_layer()
-{
-    if (layer_depth_ == 0 || frame_texture_)
-        throw std::logic_error("No open layer to end");
-    const auto &scope = layers_[layer_depth_ - 1];
-    passes_.push_back({layer_depth_ - 1, draws_.size(), false});
-    const auto child_scissor = scissor_;
-    const auto child_convex = convex_clip_;
-    scissor_ = scope.parent_scissor;
-    convex_clip_ = scope.parent_convex;
-    try
-    {
-        if (scope.opacity > 0)
-        {
-            auto quad = make_quad(make_device_quad(0, 0, _width, _height));
-            quad.color[3] = scope.opacity;
-            record(quad, convex_clip_ ? Pipeline::CompositeClip : Pipeline::Composite,
-                   convex_clip_ ? clip_bit : 0);
-        }
-    }
-    catch (...)
-    {
-        scissor_ = child_scissor;
-        convex_clip_ = child_convex;
-        passes_.pop_back();
-        throw;
-    }
-    --layer_depth_;
 }
 
 void WebGpuContext::prepare_layer_targets()
@@ -881,7 +758,12 @@ Font &WebGpuContext::create_font(const unsigned char *data, std::size_t size)
 
 void WebGpuContext::register_image(Image *image)
 {
-    static_cast<WebGpuImage *>(image)->upload(device_, textures_, limits_.maxTextureDimension2D);
+    auto *texture = static_cast<WebGpuImage *>(image);
+    const bool sampled = std::any_of(bindings_.begin(), bindings_.end(), [&](const auto &entry) {
+        return entry.regular.Get() == texture->binding().Get();
+    });
+    texture->upload(device_, textures_, primitive_layout_, globals_, limits_.maxTextureDimension2D,
+                    sampled);
 }
 
 void WebGpuContext::register_font(Font *font)
@@ -896,349 +778,6 @@ void WebGpuContext::prepare()
     use_default_font();
 }
 
-void WebGpuContext::shape(float x, float y, float w, float h, std::array<float, 4> radii,
-                          color value, bool ellipse, float stroke, float blur)
-{
-    validate_shadow_radii(radii[0], radii[1], radii[2], radii[3]);
-    if (!std::isfinite(blur) || blur < 0)
-        throw std::invalid_argument("gCanvas WebGPU blur radius must be non-negative");
-    const auto geometry = make_image_quad(x - blur, y - blur, w + 2 * blur, h + 2 * blur, {});
-    if (w < 0 || h < 0)
-        throw std::invalid_argument("gCanvas WebGPU shape size must be non-negative");
-    if (w == 0 || h == 0)
-        return;
-    auto quad = make_quad(geometry, value);
-    for (float &radius : radii)
-        radius = std::min(radius, std::min(w, h) * 0.5f);
-    quad.radii = radii;
-    quad.shape = {w, h, stroke, ellipse ? 2.0f : 1.0f};
-    quad.effect[1] = blur;
-    paint(quad);
-}
-
-void WebGpuContext::stroke_rect(float x, float y, float w, float h)
-{
-    stroke_rounded_rect(x, y, w, h, 0);
-}
-
-void WebGpuContext::stroke_rounded_rect(float x, float y, float w, float h, float radius)
-{
-    stroke_rounded_rect(x, y, w, h, radius, radius, radius, radius);
-}
-
-void WebGpuContext::stroke_rounded_rect(float x, float y, float w, float h, float nw, float ne,
-                                        float se, float sw)
-{
-    if (_line_width > 0)
-        shape(x, y, w, h, {nw, ne, se, sw}, _stroke_color, false, _line_width);
-}
-
-void WebGpuContext::stroke_circle(float x, float y, float radius)
-{
-    stroke_ellipse(x, y, radius, radius);
-}
-
-void WebGpuContext::stroke_ellipse(float x, float y, float rx, float ry)
-{
-    if (_line_width > 0)
-        shape(x - rx, y - ry, 2 * rx, 2 * ry, {}, _stroke_color, true, _line_width);
-}
-
-void WebGpuContext::fill_rect(float x, float y, float w, float h)
-{
-    fill_rounded_rect(x, y, w, h, 0);
-}
-
-void WebGpuContext::fill_rounded_rect(float x, float y, float w, float h, float radius)
-{
-    fill_rounded_rect(x, y, w, h, radius, radius, radius, radius);
-}
-
-void WebGpuContext::fill_rounded_rect(float x, float y, float w, float h, float nw, float ne,
-                                      float se, float sw)
-{
-    shape(x, y, w, h, {nw, ne, se, sw}, _fill_color, false, 0);
-}
-
-void WebGpuContext::fill_circle(float x, float y, float radius)
-{
-    fill_ellipse(x, y, radius, radius);
-}
-
-void WebGpuContext::fill_ellipse(float x, float y, float rx, float ry)
-{
-    shape(x - rx, y - ry, 2 * rx, 2 * ry, {}, _fill_color, true, 0);
-}
-
-void WebGpuContext::draw_circle_shadow(float x, float y, float radius, float blur)
-{
-    shape(x - radius, y - radius, radius * 2, radius * 2, {}, _fill_color, true, 0, blur);
-}
-
-void WebGpuContext::draw_rect_shadow(float x, float y, float w, float h, float blur)
-{
-    draw_rounded_rect_shadow(x, y, w, h, 0, blur);
-}
-
-void WebGpuContext::draw_rounded_rect_shadow(float x, float y, float w, float h, float radius,
-                                             float blur)
-{
-    draw_rounded_rect_shadow(x, y, w, h, radius, radius, radius, radius, blur);
-}
-
-void WebGpuContext::draw_rounded_rect_shadow(float x, float y, float w, float h, float nw, float ne,
-                                             float se, float sw, float blur)
-{
-    shape(x, y, w, h, {nw, ne, se, sw}, _fill_color, false, 0, blur);
-}
-
-void WebGpuContext::draw_inset_shadow(const InsetShadow &shadow)
-{
-    auto quad = make_quad(make_image_quad(shadow.x, shadow.y, shadow.width, shadow.height, {}),
-                          _fill_color);
-    quad.shape = {shadow.width, shadow.height, 0, shadow.ellipse ? 4.0f : 3.0f};
-    quad.radii =
-        repeated_radius(std::min(shadow.radius, std::min(shadow.width, shadow.height) * 0.5f));
-    quad.effect = {shadow.spread_radius, shadow.blur_radius, shadow.offset_x, shadow.offset_y};
-    paint(quad);
-}
-
-void WebGpuContext::image_quad(float x, float y, float w, float h, Image &image,
-                               const Transform &transform, std::array<float, 4> uv, float tint_mode,
-                               std::array<float, 4> radii)
-{
-    validate_resource(image);
-    const auto geometry = make_image_quad(x, y, w, h, transform);
-    validate_shadow_radii(radii[0], radii[1], radii[2], radii[3]);
-    if (w == 0 || h == 0)
-        return;
-    auto quad = make_quad(geometry, _fill_color, uv);
-    if (std::any_of(radii.begin(), radii.end(), [](float radius) { return radius > 0; }))
-    {
-        for (float &radius : radii)
-            radius = std::min(radius, std::min(w, h) * 0.5f);
-        quad.radii = radii;
-        quad.shape = {w, h, 0, 1};
-    }
-    quad.effect[0] = tint_mode;
-    paint(quad, &static_cast<WebGpuImage &>(image));
-}
-
-void WebGpuContext::draw_image(float x, float y, float w, float h, Image &image, bool tint)
-{
-    draw_image(x, y, w, h, image, Transform{}, tint);
-}
-
-void WebGpuContext::draw_image(float x, float y, float w, float h, Image &image,
-                               const Transform &transform, bool tint)
-{
-    image_quad(x, y, w, h, image, transform, full_uv, tint ? 0.0f : 1.0f);
-}
-
-void WebGpuContext::draw_image(float x, float y, float w, float h, Image &image, float sx, float sy,
-                               float sw, float sh, bool tint)
-{
-    image_quad(x, y, w, h, image, {}, source_uv(image, sx, sy, sw, sh), tint ? 0.0f : 1.0f);
-}
-
-void WebGpuContext::draw_rounded_image(float x, float y, float w, float h, Image &image,
-                                       float radius, bool tint)
-{
-    draw_rounded_image(x, y, w, h, image, radius, radius, radius, radius, tint);
-}
-
-void WebGpuContext::draw_rounded_image(float x, float y, float w, float h, Image &image, float nw,
-                                       float ne, float se, float sw, bool tint)
-{
-    image_quad(x, y, w, h, image, {}, full_uv, tint ? 0.0f : 1.0f, {nw, ne, se, sw});
-}
-
-void WebGpuContext::draw_rounded_image(float x, float y, float w, float h, Image &image, float nw,
-                                       float ne, float se, float sw, float sx, float sy,
-                                       float source_w, float source_h, bool tint)
-{
-    image_quad(x, y, w, h, image, {}, source_uv(image, sx, sy, source_w, source_h),
-               tint ? 0.0f : 1.0f, {nw, ne, se, sw});
-}
-
-void WebGpuContext::draw_text(float x, float y, std::string text)
-{
-    draw_text(x, y, detail::decode_utf8(text));
-}
-
-void WebGpuContext::draw_text(float x, float y, std::u32string text)
-{
-    text_quads(x, y, text, {}, false);
-}
-
-void WebGpuContext::draw_text(float x, float y, std::string text, const Transform &transform)
-{
-    text_quads(x, y, detail::decode_utf8(text), transform, false);
-}
-
-void WebGpuContext::draw_text(float x, float y, std::u32string text, const Transform &transform)
-{
-    text_quads(x, y, text, transform, false);
-}
-
-void WebGpuContext::text_quads(float x, float y, const std::u32string &text,
-                               const Transform &transform, bool mask)
-{
-    validate_transform(transform);
-    auto &font = _font ? *_font : get_default_font();
-    font.ensure_glyphs(text);
-    auto &atlas = static_cast<WebGpuImage &>(font.get_image());
-    if (font.has_dirty_atlas())
-    {
-        font.sync_atlas_image_pixels();
-        atlas.upload();
-        font.clear_dirty_atlas();
-    }
-    const float msdf_px_range = font.msdf_px_range();
-    detail::visit_glyph_placements(
-        font.get_characters(), font.get_line_height(), _font_size, x, y, text,
-        [&](const character &glyph, float left, float top, float width, float height) {
-            const float uv_w =
-                glyph.atlas_size.get_x() > 0.0f ? glyph.atlas_size.get_x() : glyph.size.get_x();
-            const float uv_h =
-                glyph.atlas_size.get_y() > 0.0f ? glyph.atlas_size.get_y() : glyph.size.get_y();
-            const auto uv = source_uv(atlas, glyph.origin.get_x(), glyph.origin.get_y(), uv_w, uv_h);
-            auto quad =
-                make_quad(make_image_quad(left, top, width, height, transform), _fill_color, uv);
-            if (!glyph.has_color && msdf_px_range > 0.0f)
-            {
-                quad.effect[0] = 3.0f;
-                quad.effect[1] = msdf_px_range;
-            }
-            else
-            {
-                quad.effect[0] = !mask && glyph.has_color ? 1.0f : 2.0f;
-            }
-            paint(quad, &atlas);
-        });
-}
-
-Context::ImageQuad WebGpuContext::device_quad(const detail::MeshQuad &mesh) const
-{
-    const auto project = [&](std::size_t index) {
-        const auto point = mesh.vertices[index];
-        return vec2(point.x / _width * 2 - 1, point.y / _height * 2 - 1);
-    };
-    return {project(0), project(1), project(2), project(3), {}};
-}
-
-void WebGpuContext::path_geometry(const detail::PathGeometry &geometry, float opacity)
-{
-    if (geometry.mask_quads.empty() || scissor_.empty())
-        return;
-    ensure_quad_capacity(geometry.mask_quads.size() + 2);
-    Image *image = geometry.paint_image;
-    if (geometry.raster_paint.type() != Paint::Type::None)
-    {
-        image = &acquire_cached_path_paint_texture(
-            geometry.raster_paint, vec2(geometry.raster_minimum.x, geometry.raster_minimum.y),
-            vec2(geometry.raster_maximum.x, geometry.raster_maximum.y));
-    }
-    else if (!geometry.paint_pixels.empty())
-    {
-        image = &acquire_path_paint_texture(geometry.paint_pixels);
-    }
-    const auto pipeline = geometry.mask_mode == detail::PathMaskMode::EvenOdd ? Pipeline::InvertPath
-                                                                              : Pipeline::SetPath;
-    for (const auto &mask : geometry.mask_quads)
-        record(make_quad(device_quad(mask)), pipeline, path_bit);
-    const auto fill = with_alpha(geometry.solid_color, geometry.solid_color.af() * opacity);
-    record(make_quad(device_quad(geometry.paint_quad), fill,
-                     {geometry.paint_uv_min.x, geometry.paint_uv_min.y, geometry.paint_uv_max.x,
-                      geometry.paint_uv_max.y}),
-           convex_clip_ ? Pipeline::PaintPathClip : Pipeline::PaintPath,
-           path_bit | (convex_clip_ ? clip_bit : 0), static_cast<WebGpuImage *>(image));
-    const auto bounds = make_device_quad(geometry.mask_minimum.x, geometry.mask_minimum.y,
-                                         geometry.mask_maximum.x - geometry.mask_minimum.x,
-                                         geometry.mask_maximum.y - geometry.mask_minimum.y);
-    record(make_quad(bounds), Pipeline::ClearPath, 0);
-}
-
-void WebGpuContext::submit_path_geometry(const detail::PathGeometry &geometry)
-{
-    path_geometry(geometry, 1);
-}
-
-void WebGpuContext::draw_tessellated_path_blur(const Path &path, const Paint &paint_value,
-                                               float line_width, const ShadowKernel &kernel,
-                                               float source_alpha, const Transform &transform)
-{
-    if (source_alpha <= 0 || scissor_.empty())
-        return;
-    const auto geometry = prepare_path_geometry(path, paint_value, line_width, transform,
-                                                available_path_mesh_quads());
-    if (geometry.mask_quads.empty())
-        return;
-    if (geometry.mask_quads.size() + 1 > _resource_limits.max_blur_commands / kernel.count)
-        throw std::length_error("gCanvas WebGPU path blur command limit reached");
-    ensure_quad_capacity((geometry.mask_quads.size() + 2) * kernel.count);
-    auto shifted = geometry;
-    for (std::size_t index = 0; index < kernel.count; ++index)
-    {
-        const auto &sample = kernel.samples[index];
-        const float dx = sample.x * _metrics.scale_x * _metrics.dpi_scale;
-        const float dy = sample.y * _metrics.scale_y * _metrics.dpi_scale;
-        const auto shift = [&](detail::MeshPoint point) {
-            return detail::MeshPoint{point.x + dx, point.y + dy};
-        };
-        const auto shift_mesh = [&](const detail::MeshQuad &input, detail::MeshQuad &output) {
-            std::transform(input.vertices.begin(), input.vertices.end(), output.vertices.begin(),
-                           shift);
-        };
-        for (std::size_t quad = 0; quad < geometry.mask_quads.size(); ++quad)
-            shift_mesh(geometry.mask_quads[quad], shifted.mask_quads[quad]);
-        shift_mesh(geometry.paint_quad, shifted.paint_quad);
-        shifted.mask_minimum = shift(geometry.mask_minimum);
-        shifted.mask_maximum = shift(geometry.mask_maximum);
-        path_geometry(shifted, sample.alpha / source_alpha);
-    }
-}
-
-void WebGpuContext::draw_text_alpha_mask(float x, float y, std::u32string text, float erosion,
-                                         const Transform &transform)
-{
-    if (erosion > 0)
-        throw std::logic_error("gCanvas WebGPU does not support eroded text shadows");
-    text_quads(x, y, text, transform, true);
-}
-
-void WebGpuContext::draw_image_alpha_mask(float x, float y, float w, float h, Image &image,
-                                          float erosion, const Transform &transform)
-{
-    if (erosion > 0)
-        throw std::logic_error("gCanvas WebGPU does not support eroded image shadows");
-    image_quad(x, y, w, h, image, transform, full_uv, 2);
-}
-
-void WebGpuContext::draw_tessellated_path_eroded_shadow(const Path &, float, const ShadowKernel &,
-                                                        const Transform &)
-{
-    throw std::logic_error("gCanvas WebGPU does not support eroded path shadows");
-}
-
-void WebGpuContext::draw_tessellated_path_inset_shadow(const Path &, float, float, float,
-                                                       const ShadowKernel &, float,
-                                                       const Transform &)
-{
-    throw std::logic_error("gCanvas WebGPU does not support inset path shadows");
-}
-
-void WebGpuContext::draw_text_inset_alpha_mask(float, float, std::u32string, float, float, float,
-                                               const Transform &)
-{
-    throw std::logic_error("gCanvas WebGPU does not support inset text shadows");
-}
-
-void WebGpuContext::draw_image_inset_alpha_mask(float, float, float, float, Image &, float, float,
-                                                float, const Transform &)
-{
-    throw std::logic_error("gCanvas WebGPU does not support inset image shadows");
-}
 } // namespace
 
 std::unique_ptr<Context> create_context(const CreateInfo &info)

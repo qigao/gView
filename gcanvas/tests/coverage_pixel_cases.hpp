@@ -64,7 +64,9 @@ namespace gcanvas::test
                 (logical_x + metrics.offset_x) * metrics.scale_x * metrics.dpi_scale));
             const int top_y = static_cast<int>(std::lround(
                 (logical_y + metrics.offset_y) * metrics.scale_y * metrics.dpi_scale));
-            const int y = canvas.backend() == Backend::Vulkan ? top_y : height - 1 - top_y;
+            const bool bottom_up = canvas.backend() == Backend::OpenGL ||
+                                   canvas.backend() == Backend::OpenGLES;
+            const int y = bottom_up ? height - 1 - top_y : top_y;
             if (pixels.size() != static_cast<std::size_t>(width) * height * 4U ||
                 x < 0 || x >= width || y < 0 || y >= height)
                 check(false, "%s", (std::string("R8 coverage readback extent mismatch")).c_str());

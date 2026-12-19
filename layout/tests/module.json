@@ -6,6 +6,12 @@
       "private": { "deps": ["glayout", "tinytest"] },
       "test": { "name": "gLayoutTests", "labels": ["layout"] }
     },
+    "glayout_compound_tests": {
+      "kind": "executable",
+      "sources": { "files": ["compound_test.cpp"] },
+      "private": { "deps": ["glayout", "tinytest"] },
+      "test": { "name": "GraphCompoundTests", "labels": ["layout"] }
+    },
     "glayout_routing_tests": {
       "kind": "executable",
       "sources": { "files": ["orthogonal_test.cpp"] },

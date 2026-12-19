@@ -29,6 +29,7 @@ namespace gcanvas
 
         VkFormat _format = {};
         bool _uploaded = false;
+        ImageConfig config() const noexcept { return _imageConfig; }
 
         unsigned char* _padded_data = nullptr;
 

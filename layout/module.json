@@ -6,6 +6,7 @@
       "install": { "headers": [{ "from": "include", "to": "include" }] },
       "sources": {
         "files": [
+          "src/compound.cpp",
           "src/force.cpp",
           "src/layered.cpp",
           "src/nudging.cpp",

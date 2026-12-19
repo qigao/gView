@@ -24,6 +24,15 @@
       "private": { "deps": ["tinytest"] },
       "test": { "name": "gcanvas_utf8", "labels": ["gcanvas"] }
     },
+    "gcanvas_rhi_contract_test": {
+      "kind": "executable",
+      "when": {
+        "config": ["release", "sdk"]
+      },
+      "sources": { "files": ["rhi_contract_test.cpp"] },
+      "private": { "includeDirs": ["../src", "../include"], "deps": ["tinytest"] },
+      "test": { "name": "gcanvas_rhi_contract", "labels": ["gcanvas"] }
+    },
     "gcanvas_shader_model_test": {
       "kind": "executable",
       "when": { "config": ["release", "sdk"], "features": ["shader"] },
@@ -90,6 +99,10 @@
       },
       "variants": [
         {
+          "when": { "os": "macos", "features": ["metal"] },
+          "private": { "defines": { "GCANVAS_TEST_METAL": "1" } }
+        },
+        {
           "when": { "features": ["opengl"] },
           "private": { "deps": ["gcanvas_glad"], "defines": { "GCANVAS_TEST_OPENGL": "1" } }
         },
@@ -99,6 +112,13 @@
         }
       ],
       "test": { "name": "gcanvas_backend_link", "labels": ["gcanvas"] }
+    },
+    "gcanvas_metal_pixel_test": {
+      "kind": "executable",
+      "when": { "os": "macos", "features": ["desktop", "metal"] },
+      "sources": { "files": ["metal_pixel_test.cpp"] },
+      "private": { "deps": ["tinytest", "gcanvas_window"] },
+      "test": { "name": "gcanvas_gpu_metal", "labels": ["gcanvas", "gpu", "metal"] }
     },
     "gcanvas_win32_ime_test": {
       "kind": "executable",

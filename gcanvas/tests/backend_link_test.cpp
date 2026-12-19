@@ -5,6 +5,9 @@
 #endif
 
 #include <stdexcept>
+#ifdef GCANVAS_TEST_METAL
+#include "gcanvas/backends/metal.hpp"
+#endif
 
 #ifdef GCANVAS_TEST_VULKAN
 #include "gcanvas/backends/vulkan.hpp"
@@ -12,6 +15,12 @@
 
 suite("gcanvas backend link")
 {
+#ifdef GCANVAS_TEST_METAL
+    it("rejects a missing Metal layer")
+    {
+        check_throws_as(gcanvas::metal::create_context({}), std::invalid_argument);
+    }
+#endif
 #ifdef GCANVAS_TEST_OPENGL
     it("exports the OpenGL factory and rejects an empty configuration")
     {

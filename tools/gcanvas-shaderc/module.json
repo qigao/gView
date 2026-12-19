@@ -55,6 +55,48 @@
         "assets": [{ "from": "restore_slang.py", "to": "share/gcanvas/shaderc" }]
       }
     },
+    "gcanvas_packet_shaders": {
+      "kind": "header_only",
+      "when": { "os": ["windows", "linux", "macos"], "config": "shader-compiler", "native": true },
+      "preTasks": [{
+        "name": "compile-packet-shaders",
+        "program": "python",
+        "inputs": [
+          "compile_renderer.py",
+          "$root/gcanvas/src/shaders/generated/packet_shaders.hpp",
+          "$root/gcanvas/shaders/renderer/gcanvas_abi.slang",
+          "$root/gcanvas/shaders/renderer/analytic_sdf.slang",
+          "$root/gcanvas/shaders/renderer/msdf_text.slang",
+          "$root/build/host-slang/${host:rid}/bin/slangc${host:exe}",
+          "$vcpkg/tools/spirv-cross/spirv-cross${host:exe}"
+        ],
+        "outputs": [
+          "$builddir/gcanvas-shaders/packet/manifest.json",
+          "$builddir/gcanvas-shaders/packet/analytic_sdf_vsMain.spv",
+          "$builddir/gcanvas-shaders/packet/analytic_sdf_vsMain.wgsl",
+          "$builddir/gcanvas-shaders/packet/analytic_sdf_vsMain.glsl410",
+          "$builddir/gcanvas-shaders/packet/analytic_sdf_vsMain.essl300",
+          "$builddir/gcanvas-shaders/packet/analytic_sdf_fsMain.spv",
+          "$builddir/gcanvas-shaders/packet/analytic_sdf_fsMain.wgsl",
+          "$builddir/gcanvas-shaders/packet/analytic_sdf_fsMain.glsl410",
+          "$builddir/gcanvas-shaders/packet/analytic_sdf_fsMain.essl300",
+          "$builddir/gcanvas-shaders/packet/msdf_text_vsMain.spv",
+          "$builddir/gcanvas-shaders/packet/msdf_text_vsMain.wgsl",
+          "$builddir/gcanvas-shaders/packet/msdf_text_vsMain.glsl410",
+          "$builddir/gcanvas-shaders/packet/msdf_text_vsMain.essl300",
+          "$builddir/gcanvas-shaders/packet/msdf_text_fsMain.spv",
+          "$builddir/gcanvas-shaders/packet/msdf_text_fsMain.wgsl",
+          "$builddir/gcanvas-shaders/packet/msdf_text_fsMain.glsl410",
+          "$builddir/gcanvas-shaders/packet/msdf_text_fsMain.essl300"
+        ],
+        "args": [
+          "-B", "$root/tools/gcanvas-shaderc/compile_renderer.py",
+          "$root/build/host-slang/${host:rid}/bin/slangc${host:exe}",
+          "$vcpkg/tools/spirv-cross/spirv-cross${host:exe}",
+          "$root/gcanvas/shaders/renderer", "$builddir/gcanvas-shaders/packet"
+        ]
+      }]
+    },
     "gcanvas_shader_assets": {
       "kind": "header_only",
       "when": { "os": ["windows", "linux", "macos"], "config": "shader-compiler", "native": true },
@@ -166,7 +208,7 @@
       "kind": "header_only",
       "when": { "os": ["windows", "linux", "macos"], "config": "shader-compiler", "native": true },
       "testOnly": true,
-      "runtimeDeps": ["gcanvas_shader_assets"],
+      "runtimeDeps": ["gcanvas_shader_assets", "gcanvas_packet_shaders"],
       "test": {
         "program": "python",
         "args": [

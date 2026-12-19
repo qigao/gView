@@ -14,7 +14,12 @@ class WebGpuImage final : public Image
                 ImageConfig config);
 
     void upload(const wgpu::Device &device, const wgpu::BindGroupLayout &layout,
-                std::uint32_t max_dimension);
+                const wgpu::BindGroupLayout &primitive_layout, const wgpu::Buffer &globals,
+                std::uint32_t max_dimension, bool replace = false);
+    const wgpu::BindGroup &primitive_binding() const
+    {
+        return primitive_binding_;
+    }
     const wgpu::BindGroup &binding() const
     {
         return binding_;
@@ -22,7 +27,7 @@ class WebGpuImage final : public Image
 
   private:
     wgpu::Texture texture_;
-    wgpu::BindGroup binding_;
+    wgpu::BindGroup binding_, primitive_binding_;
 };
 
 class WebGpuFont final : public Font

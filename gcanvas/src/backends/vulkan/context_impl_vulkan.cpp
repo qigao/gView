@@ -1008,26 +1008,58 @@ namespace gcanvas
             throw std::logic_error("Cannot draw an unbalanced Vulkan layer");
 #endif
         ContextImplVulkan* impl = getImpl(this);
-        if (impl->external_target_ != nullptr)
-        {
-            impl->record_external_frame();
+        if (external_target_)
+            sync_external_target();
+        else if (rendering)
             return;
-        }
-        if (impl->rendering)
-            return;
-        if (impl->headless)
+        if (headless)
         {
-            impl->clear_draw_queue();
+            clear_draw_queue();
             reset_transient_path_resources();
             return;
         }
-        if (impl->storage.empty())
+        if (!external_target_ && storage.empty())
             return;
+        submit(*this, compile_frame());
+    }
 
+    void ContextImplVulkan::encode_packet(const rhi::FramePacket& packet, rhi::SurfaceTarget&)
+    {
+        packet_ = packet;
+        auto* impl = this;
+        if (external_target_)
+        {
+            record_external_frame();
+            return;
+        }
         frame_resources& frame = impl->frameResources[impl->currentFrame];
         vku::err_check(vkWaitForFences(VulkanSharedInfo::getInstance()->device, 1,
                                        &frame.render_fence, VK_TRUE,
                                        std::numeric_limits<std::uint64_t>::max()));
+
+        // Reuse the normal frame fence. No extra wait or read of an unsubmitted query.
+        if (frame.timestamps_pending)
+        {
+            std::uint64_t ticks[2]{};
+            if (vkGetQueryPoolResults(VulkanSharedInfo::getInstance()->device, frame.timestamps,
+                                      0, 2, sizeof(ticks), ticks, sizeof(ticks[0]),
+                                      VK_QUERY_RESULT_64_BIT) == VK_SUCCESS)
+                gpu_time_ms_ = double((ticks[1] - ticks[0]) & timestamp_mask_) * timestamp_ms_;
+            frame.timestamps_pending = false;
+        }
+        if (timing_requested_ && timestamp_mask_ && !frame.timestamps)
+        {
+            VkQueryPoolCreateInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+            info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            info.queryCount = 2;
+            VkQueryPool pool = VK_NULL_HANDLE;
+            if (vkCreateQueryPool(VulkanSharedInfo::getInstance()->device, &info, nullptr,
+                                  &pool) == VK_SUCCESS)
+                frame.timestamps = pool;
+            else
+                timing_requested_ = false;
+        }
 
 #ifdef GCANVAS_ENABLE_SHADER_RUNTIME
         // Prepare private targets and all referenced pipelines before acquiring
@@ -1081,6 +1113,7 @@ namespace gcanvas
         vku::err_check(vkResetFences(VulkanSharedInfo::getInstance()->device, 1,
                                      &frame.render_fence));
         vku::err_check(vkQueueSubmit(impl->queue, 1, &submitInfo, frame.render_fence));
+        frame.timestamps_pending = frame.timestamps != VK_NULL_HANDLE;
         impl->rendering = true;
         impl->clear_draw_queue();
     }
@@ -1334,7 +1367,7 @@ namespace gcanvas
 #else
         if (!img->_uploaded)
         {
-            if (impl->images.size() >= static_cast<std::size_t>(impl->texture_array_size))
+            if (impl->images.size() + impl->reserved_samplers_ >= impl->texture_array_size)
             {
                 throw std::length_error("Vulkan texture sampler limit reached");
             }
@@ -1355,7 +1388,7 @@ namespace gcanvas
             return image._sampler_index;
         if (!image._uploaded)
             throw std::logic_error("Vulkan legacy texture must be uploaded");
-        if (images.size() >= static_cast<std::size_t>(texture_array_size))
+        if (images.size() + reserved_samplers_ >= texture_array_size)
             throw std::length_error("Vulkan legacy texture sampler limit reached");
         images.reserve(images.size() + 1U);
         // The existing array has no update-after-bind flags. Its descriptor
@@ -1374,7 +1407,7 @@ namespace gcanvas
         if (!fiv->_uploaded)
         {
             auto* img = static_cast<ImageImplVulkan*>(&font->get_image());
-            if (impl->images.size() >= static_cast<std::size_t>(impl->texture_array_size))
+            if (impl->images.size() + impl->reserved_samplers_ >= impl->texture_array_size)
             {
                 throw std::length_error("Vulkan font sampler limit reached");
             }
@@ -1390,10 +1423,53 @@ namespace gcanvas
 
     void ContextImplVulkan::update_image(Image* image)
     {
-        ContextImplVulkan* impl = getImpl(this);
-        ImageImplVulkan* img = (ImageImplVulkan*)image;
+        auto* img = static_cast<ImageImplVulkan*>(image);
+        const int slot = img->_sampler_index;
+        const bool legacy = slot >= 0 && std::any_of(storage.begin(), storage.end(),
+            [slot](const uniform_rect& item) { return item.sampler_index == float(slot); });
+        bool sampled = legacy;
+#ifdef GCANVAS_ENABLE_SHADER_RUNTIME
+        sampled |= std::any_of(material_image_draws_.begin(), material_image_draws_.end(),
+                               [img](const auto& draw) { return draw.image == img; });
+#endif
+        if (!sampled)
+        {
+            img->upload_update(commandPool, queue);
+            return;
+        }
+        if (legacy && images.size() + reserved_samplers_ >= texture_array_size)
+            throw std::length_error("Vulkan image update exceeds the frame sampler limit");
 
-        img->upload_update(impl->commandPool, impl->queue);
+        // Keep the public image and its permanent descriptor index stable.
+        // Earlier commands sample the old allocation until their frame fence.
+        auto replacement = std::make_shared<ImageImplVulkan>(
+            img->get_width(), img->get_height(), img->get_channels(), img->pixels().data(),
+            img->pixels().size(), img->config());
+        replacement->upload(commandPool, queue);
+        if (slot >= 0)
+            vku::err_check(vkQueueWaitIdle(queue));
+        image_versions_.push_back(replacement);
+        std::swap(img->_image, replacement->_image);
+        std::swap(img->_allocation, replacement->_allocation);
+        std::swap(img->_imageView, replacement->_imageView);
+        std::swap(img->_imageLayout, replacement->_imageLayout);
+        std::swap(img->_sampler, replacement->_sampler);
+        if (slot >= 0)
+            update_image_descriptor(*img);
+        if (legacy)
+        {
+            // Transient versions grow down from the end of the sampler array.
+            const auto version = static_cast<int>(texture_array_size - ++reserved_samplers_);
+            replacement->_sampler_index = version;
+            for (auto& item : storage)
+                if (item.sampler_index == float(slot))
+                    item.sampler_index = static_cast<float>(version);
+        }
+#ifdef GCANVAS_ENABLE_SHADER_RUNTIME
+        for (auto& draw : material_image_draws_)
+            if (draw.image == img)
+                draw.image = replacement.get();
+#endif
     }
 
     void ContextImplVulkan::update_image_descriptor(ImageImplVulkan& image)
@@ -1792,6 +1868,10 @@ namespace gcanvas
                 "gCanvas shader runtime requires Vulkan 1.1 device and host API contracts");
 #endif
 
+        device_limits_.max_texture_size = properties.limits.maxImageDimension2D;
+        device_limits_.uniform_offset_alignment = static_cast<uint32_t>(
+            properties.limits.minUniformBufferOffsetAlignment);
+        device_limits_.frame_slots = external_target_ ? 1 : frames_in_flight;
         if (uniform_rect_buffer_size > properties.limits.maxStorageBufferRange)
         {
             throw std::runtime_error(
@@ -2349,6 +2429,24 @@ namespace gcanvas
         vku::err_check(vkCreatePipelineLayout(VulkanSharedInfo::getInstance()->device,
                                               &pipelineLayoutCreateInfo, nullptr, &pipelineLayout));
 
+        const auto device = VulkanSharedInfo::getInstance()->device;
+        VkDescriptorSetLayoutBinding slots[6]{};
+        for (std::uint32_t i = 0; i < 6; ++i)
+        {
+            slots[i].binding = i;
+            slots[i].descriptorCount = 1;
+            slots[i].descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER :
+                                      i < 4 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE :
+                                              VK_DESCRIPTOR_TYPE_SAMPLER;
+            slots[i].stageFlags = i == 0 ? VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
+        VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        set_info.bindingCount = 6;
+        set_info.pBindings = slots;
+        vku::err_check(vkCreateDescriptorSetLayout(device, &set_info, nullptr, &primitive_set_layout_));
+        pipelineLayoutCreateInfo.pSetLayouts = &primitive_set_layout_;
+        vku::err_check(vkCreatePipelineLayout(device, &pipelineLayoutCreateInfo, nullptr,
+                                               &primitive_layout_));
         create_legacy_pipelines(root_pipelines_, target_alpha_);
     }
 
@@ -2562,145 +2660,108 @@ namespace gcanvas
                                                  VK_NULL_HANDLE, 1, &graphicsPipelineCreateInfo,
                                                  nullptr, &target.pipeline));
 
-        const auto create_variant = [&](VkPipeline& result) {
+        using Op = rhi::StencilPreset;
+        const auto action = [](rhi::StencilAction value) {
+            switch (value)
+            {
+            case rhi::StencilAction::Replace: return VK_STENCIL_OP_REPLACE;
+            case rhi::StencilAction::Zero: return VK_STENCIL_OP_ZERO;
+            case rhi::StencilAction::Invert: return VK_STENCIL_OP_INVERT;
+            default: return VK_STENCIL_OP_KEEP;
+            }
+        };
+        const auto color_mask = pipelineColorBlendAttachmentState.colorWriteMask;
+        const auto create_variant = [&](VkPipeline& result, Op op, bool clipped) {
+            const auto state = rhi::resolveStencilConfig(op, clipped);
+            pipelineColorBlendAttachmentState.colorWriteMask = state.color_write_enable ? color_mask : 0;
+            depth_stencil.stencilTestEnable = state.stencil_test_enable;
+            auto& face = depth_stencil.front;
+            face.compareOp = state.compare_op == rhi::CompareOp::Equal ? VK_COMPARE_OP_EQUAL
+                : state.compare_op == rhi::CompareOp::NotEqual ? VK_COMPARE_OP_NOT_EQUAL
+                                                               : VK_COMPARE_OP_ALWAYS;
+            face.failOp = action(state.fail_op);
+            face.depthFailOp = VK_STENCIL_OP_KEEP;
+            face.passOp = action(state.pass_op);
+            face.compareMask = state.compare_mask;
+            face.writeMask = state.write_mask;
+            face.reference = state.reference;
+            depth_stencil.back = face;
             vku::err_check(vkCreateGraphicsPipelines(
                 VulkanSharedInfo::getInstance()->device, VK_NULL_HANDLE, 1,
                 &graphicsPipelineCreateInfo, nullptr, &result));
         };
+        create_variant(target.clippedPipeline, Op::TestClipBit, true);
+        create_variant(target.convexMaskPipeline, Op::WriteClipBit, false);
+        for (const auto op : {Op::PathMaskWrite, Op::PathMaskInvert, Op::PathMaskCarve,
+                              Op::PathCoverAndClear, Op::InsetSourceWrite, Op::InsetSourceInvert,
+                              Op::InsetTapCoverAndClear, Op::InsetSourceClear})
+        {
+            for (bool clip : {false, true})
+                create_variant(target.path(op, clip), op, clip);
+        }
 
-        depth_stencil.stencilTestEnable = VK_TRUE;
-        depth_stencil.front.compareOp = VK_COMPARE_OP_EQUAL;
-        depth_stencil.front.failOp = VK_STENCIL_OP_KEEP;
-        depth_stencil.front.depthFailOp = VK_STENCIL_OP_KEEP;
-        depth_stencil.front.passOp = VK_STENCIL_OP_KEEP;
-        depth_stencil.front.compareMask = 0x02;
-        depth_stencil.front.writeMask = 0;
-        depth_stencil.front.reference = 0x02;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.clippedPipeline);
-
-        pipelineColorBlendAttachmentState.colorWriteMask = 0;
-        depth_stencil.front.compareOp = VK_COMPARE_OP_ALWAYS;
-        depth_stencil.front.passOp = VK_STENCIL_OP_REPLACE;
-        depth_stencil.front.compareMask = 0x02;
-        depth_stencil.front.writeMask = 0x02;
-        depth_stencil.front.reference = 0x02;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.convexMaskPipeline);
-
-        depth_stencil.front.compareOp = VK_COMPARE_OP_ALWAYS;
-        depth_stencil.front.passOp = VK_STENCIL_OP_INVERT;
-        depth_stencil.front.compareMask = 0x01;
-        depth_stencil.front.writeMask = 0x01;
-        depth_stencil.front.reference = 1;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.evenOddMaskPipeline);
-
-        depth_stencil.front.passOp = VK_STENCIL_OP_REPLACE;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.unionMaskPipeline);
-
-        depth_stencil.front.compareOp = VK_COMPARE_OP_ALWAYS;
-        depth_stencil.front.passOp = VK_STENCIL_OP_INVERT;
-        depth_stencil.front.compareMask = 0x04;
-        depth_stencil.front.writeMask = 0x04;
-        depth_stencil.front.reference = 0x04;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.shiftedEvenOddMaskPipeline);
-
-        depth_stencil.front.passOp = VK_STENCIL_OP_REPLACE;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.shiftedUnionMaskPipeline);
-
-        depth_stencil.front.compareOp = VK_COMPARE_OP_EQUAL;
-        depth_stencil.front.passOp = VK_STENCIL_OP_INVERT;
-        depth_stencil.front.compareMask = 0x02;
-        depth_stencil.front.writeMask = 0x01;
-        depth_stencil.front.reference = 0x03;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.evenOddClippedMaskPipeline);
-
-        depth_stencil.front.passOp = VK_STENCIL_OP_REPLACE;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.unionClippedMaskPipeline);
-
-        depth_stencil.front.compareOp = VK_COMPARE_OP_EQUAL;
-        depth_stencil.front.passOp = VK_STENCIL_OP_INVERT;
-        depth_stencil.front.compareMask = 0x02;
-        depth_stencil.front.writeMask = 0x04;
-        depth_stencil.front.reference = 0x06;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.shiftedEvenOddClippedMaskPipeline);
-
-        depth_stencil.front.passOp = VK_STENCIL_OP_REPLACE;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.shiftedUnionClippedMaskPipeline);
-
-        pipelineColorBlendAttachmentState.colorWriteMask =
-            VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
-            VK_COLOR_COMPONENT_A_BIT;
-        depth_stencil.front.compareOp = VK_COMPARE_OP_EQUAL;
-        // Unclipped path paint covers the tessellated path bounds and the fragment shader never
-        // discards, so every fragment that passes the path-bit test can clear that bit in-place.
-        // Clipped and multi-sample inset variants restore KEEP below because they still need the
-        // original path mask after this draw.
-        depth_stencil.front.passOp = VK_STENCIL_OP_ZERO;
-        depth_stencil.front.compareMask = 0x01;
-        depth_stencil.front.writeMask = 0x01;
-        depth_stencil.front.reference = 0x01;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.pathPaintPipeline);
-
-        depth_stencil.front.passOp = VK_STENCIL_OP_KEEP;
-        depth_stencil.front.writeMask = 0;
-        depth_stencil.front.compareMask = 0x03;
-        depth_stencil.front.reference = 0x03;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.clippedPathPaintPipeline);
-
-        depth_stencil.front.compareMask = 0x05;
-        depth_stencil.front.reference = 0x01;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.insetPathPaintPipeline);
-
-        depth_stencil.front.compareMask = 0x07;
-        depth_stencil.front.reference = 0x03;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.clippedInsetPathPaintPipeline);
-
-        pipelineColorBlendAttachmentState.colorWriteMask = 0;
-        depth_stencil.front.compareOp = VK_COMPARE_OP_ALWAYS;
-        depth_stencil.front.passOp = VK_STENCIL_OP_REPLACE;
-        depth_stencil.front.compareMask = 0x01;
-        depth_stencil.front.writeMask = 0x01;
-        depth_stencil.front.reference = 0;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.pathClearPipeline);
-
-        depth_stencil.front.compareMask = 0x04;
-        depth_stencil.front.writeMask = 0x04;
-        depth_stencil.back = depth_stencil.front;
-        create_variant(target.shiftedPathClearPipeline);
+        const auto device = VulkanSharedInfo::getInstance()->device;
+        const auto module = [device](rhi::Span<const std::uint32_t> code) {
+            VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+            info.codeSize = code.size() * sizeof(std::uint32_t);
+            info.pCode = code.data();
+            VkShaderModule result{};
+            vku::err_check(vkCreateShaderModule(device, &info, nullptr, &result));
+            return result;
+        };
+        VkVertexInputBindingDescription binding{};
+        VkVertexInputAttributeDescription inputs[6]{};
+        for (std::uint32_t i = 0; i < 6; ++i)
+            inputs[i] = {i, 0, VK_FORMAT_R32G32B32A32_SFLOAT, i * 16};
+        auto& vertex = pipelineVertexInputStateCreateInfo;
+        vertex.vertexBindingDescriptionCount = 1;
+        vertex.pVertexBindingDescriptions = &binding;
+        vertex.pVertexAttributeDescriptions = inputs;
+        graphicsPipelineCreateInfo.layout = primitive_layout_;
+        for (int kind = 0; kind < 2; ++kind)
+        {
+            const auto& asset = shader_asset(kind ? glyph_ : analytic_);
+            binding.stride = kind ? sizeof(frontend::GlyphVertex) : sizeof(frontend::AnalyticInstance);
+            binding.inputRate = kind ? VK_VERTEX_INPUT_RATE_VERTEX : VK_VERTEX_INPUT_RATE_INSTANCE;
+            vertex.vertexAttributeDescriptionCount = kind ? 5 : 6;
+            pipelineInputAssemblyStateCreateInfo.topology = kind ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
+                                                                  : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+            shaderStages[0].module = module(asset.spirv_vert);
+            shaderStages[1].module = VK_NULL_HANDLE;
+            try
+            {
+                shaderStages[1].module = module(asset.spirv_frag);
+                for (bool clip : {false, true})
+                    create_variant(target.primitives[kind][clip], Op::Disabled, clip);
+            }
+            catch (...)
+            {
+                for (auto& stage : shaderStages)
+                    vkDestroyShaderModule(device, stage.module, nullptr);
+                throw;
+            }
+            for (auto& stage : shaderStages)
+                vkDestroyShaderModule(device, stage.module, nullptr);
+        }
     }
 
     void ContextImplVulkan::destroy_legacy_pipelines(legacy_pipeline_set& target) noexcept
     {
         const VkDevice device = VulkanSharedInfo::getInstance()->device;
-        for (VkPipeline* pipeline_handle :
-             {&target.pipeline, &target.clippedPipeline, &target.convexMaskPipeline, &target.evenOddMaskPipeline,
-              &target.unionMaskPipeline, &target.pathPaintPipeline, &target.evenOddClippedMaskPipeline,
-              &target.unionClippedMaskPipeline, &target.clippedPathPaintPipeline,
-              &target.pathClearPipeline, &target.shiftedEvenOddMaskPipeline,
-              &target.shiftedUnionMaskPipeline, &target.shiftedEvenOddClippedMaskPipeline,
-              &target.shiftedUnionClippedMaskPipeline, &target.insetPathPaintPipeline,
-              &target.clippedInsetPathPaintPipeline, &target.shiftedPathClearPipeline})
-        {
-            if (*pipeline_handle != VK_NULL_HANDLE)
-            {
-                vkDestroyPipeline(device, *pipeline_handle, nullptr);
-                *pipeline_handle = VK_NULL_HANDLE;
-            }
-        }
+        const auto destroy = [&](VkPipeline& pipeline) {
+            if (pipeline != VK_NULL_HANDLE)
+                vkDestroyPipeline(device, pipeline, nullptr);
+            pipeline = VK_NULL_HANDLE;
+        };
+        destroy(target.pipeline);
+        destroy(target.clippedPipeline);
+        destroy(target.convexMaskPipeline);
+        for (auto& pair : target.primitives)
+            for (auto& pipeline : pair)
+                destroy(pipeline);
+        for (auto& pair : target.paths)
+            for (auto& pipeline : pair)
+                destroy(pipeline);
     }
 
     void ContextImplVulkan::destroy_pipeline_resources() noexcept
@@ -2712,6 +2773,12 @@ namespace gcanvas
 #endif
         destroy_legacy_pipelines(root_pipelines_);
         const VkDevice device = VulkanSharedInfo::getInstance()->device;
+        for (auto& frame : frameResources)
+            release_primitives(frame);
+        vkDestroyPipelineLayout(device, primitive_layout_, nullptr);
+        vkDestroyDescriptorSetLayout(device, primitive_set_layout_, nullptr);
+        primitive_layout_ = VK_NULL_HANDLE;
+        primitive_set_layout_ = VK_NULL_HANDLE;
         if (pipelineLayout != VK_NULL_HANDLE)
         {
             vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
@@ -2807,22 +2874,132 @@ namespace gcanvas
         begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         vku::err_check(vkBeginCommandBuffer(command_buffer, &begin_info));
+        const auto timestamps = frameResources[currentFrame].timestamps;
+        if (timestamps)
+        {
+            vkCmdResetQueryPool(command_buffer, timestamps, 0, 2);
+            vkCmdWriteTimestamp(command_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestamps, 0);
+        }
 #ifdef GCANVAS_ENABLE_SHADER_RUNTIME
         if (!layer_boundaries_.empty())
             record_layer_frame(command_buffer, frameBuffers[image_index], descriptor_set);
         else
 #endif
             record_draw_commands(command_buffer, frameBuffers[image_index], descriptor_set);
+        if (timestamps)
+            vkCmdWriteTimestamp(command_buffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestamps, 1);
         vku::err_check(vkEndCommandBuffer(command_buffer));
     }
 
-    void ContextImplVulkan::record_draw_sequences(VkCommandBuffer command_buffer,
-                                                   VkDescriptorSet descriptor_set,
-                                                   std::size_t first_sequence,
-                                                   std::size_t end_sequence,
-                                                   std::uint32_t terminal_instance,
-                                                   TargetAlphaMode mode,
-                                                   const detail::LayerRegionPlan* local)
+    rhi::FramePacket ContextImplVulkan::compile_frame()
+    {
+        frame_graph_.reset();
+        primitives_.reset(_width, _height);
+        const auto append = [&](const rhi::DrawBatch& batch) {
+            primitives_.pack_native(storage.data(), batch, analytic_, glyph_,
+                [&](const rhi::DrawBatch& draw) { frame_graph_.append(draw); });
+        };
+        std::size_t first = 0;
+        const auto offset = [&](std::uint32_t index) {
+            const auto& delta = path_sample_offsets[index];
+            return frontend::SampleOffset{delta.get_x(), delta.get_y()};
+        };
+        bool offscreen = false;
+#ifdef GCANVAS_ENABLE_SHADER_RUNTIME
+        std::size_t material = 0;
+#endif
+        const auto emit = [&](rhi::DrawBatch batch) {
+            auto key = rhi::PipelineKey::unpack(batch.pipeline);
+            key.sample_count = static_cast<std::uint8_t>(msaa_samples);
+            key.target_format = selectedImageFormat == VK_FORMAT_B8G8R8A8_UNORM ||
+                                selectedImageFormat == VK_FORMAT_B8G8R8A8_SRGB
+                ? rhi::PixelFormat::BGRA8_UNorm : rhi::PixelFormat::RGBA8_UNorm;
+            key.blend_mode = offscreen || target_alpha_ == TargetAlphaMode::PremultipliedSourceOver
+                ? rhi::BlendMode::StraightOverPremul : rhi::BlendMode::StraightOverCanvasAdditive;
+            batch.pipeline = rhi::PipelineKey::pack(key);
+#ifdef GCANVAS_ENABLE_SHADER_RUNTIME
+            // Split plain geometry once, in painter order. The encoder can
+            // bind each material directly without walking the draw list again.
+            if (key.stencil_preset == rhi::StencilPreset::Disabled)
+            {
+                const auto end = batch.first_instance + batch.instance_count;
+                while (material < material_image_draws_.size())
+                {
+                    const auto& draw = material_image_draws_[material];
+                    if (draw.instance_index >= end)
+                        break;
+                    ++material;
+                    if (draw.instance_index < batch.first_instance)
+                        continue; // Culled scissor or a private filter quad.
+                    if (draw.instance_index > batch.first_instance)
+                    {
+                        batch.instance_count = draw.instance_index - batch.first_instance;
+                        append(batch);
+                    }
+                    auto image = batch;
+                    auto image_key = key;
+                    image_key.vertex_layout = rhi::VertexLayout::MaterialQuadVertex;
+                    if (draw.layer_composite)
+                        image_key.blend_mode = rhi::BlendMode::AssociatedLayerComposite;
+                    image.pipeline = rhi::PipelineKey::pack(image_key);
+                    image.material_index = static_cast<std::uint32_t>(material);
+                    image.uniform_byte_offset = draw.parameter_offset;
+                    image.first_instance = draw.instance_index;
+                    image.instance_count = 1;
+                    frame_graph_.append(image);
+                    batch.first_instance = draw.instance_index + 1;
+                }
+                if (batch.first_instance == end)
+                    return;
+                batch.instance_count = end - batch.first_instance;
+            }
+#endif
+            append(batch);
+        };
+        const auto record = [&](std::size_t end, std::uint32_t terminal) {
+            for (; first < end; ++first)
+            {
+                const auto& sequence = draw_sequence_chain[first];
+                auto limit = terminal;
+                if (first + 1 < end)
+                {
+                    const auto& next = draw_sequence_chain[first + 1];
+                    limit = next.convex_mask_active ? next.mask_instance_index
+                                                    : static_cast<std::uint32_t>(next.start_index);
+                }
+                const auto& box = sequence.scissor;
+                frame_graph_.record_range(sequence.start_index, limit,
+                    {box.offset.x, box.offset.y, static_cast<int>(box.extent.width),
+                     static_cast<int>(box.extent.height)},
+                    sequence.convex_mask_active, sequence.mask_instance_index,
+                    sequence.mask_triangle_count, path_draws, offset, emit);
+            }
+        };
+#ifdef GCANVAS_ENABLE_SHADER_RUNTIME
+        for (const auto& boundary : layer_boundaries_)
+        {
+            // Composite and filter quads are outside the completed child range.
+            record(boundary.sequence, boundary.instance);
+            const auto depth = static_cast<std::uint32_t>(boundary.target + boundary.begin);
+            const auto parent = boundary.begin ? boundary.sequence - 1 : boundary.sequence;
+            frame_graph_.begin_pass(depth,
+                boundary.begin ? rhi::LoadAction::Clear : rhi::LoadAction::Load,
+                draw_sequence_chain[parent].convex_mask_active);
+            offscreen = depth != 0;
+        }
+#endif
+        record(draw_sequence_chain.size(), static_cast<std::uint32_t>(storage.size()));
+        auto packet = frame_graph_.finish({reinterpret_cast<const std::uint8_t*>(storage.data()),
+                                           storage.size() * sizeof(uniform_rect)});
+        packet.primitive_bytes = primitives_.bytes();
+        return packet;
+    }
+
+    void ContextImplVulkan::record_draw_pass(VkCommandBuffer command_buffer,
+                                             VkDescriptorSet descriptor_set,
+                                             const rhi::RenderPassCmd& pass,
+                                             TargetAlphaMode mode,
+                                             const detail::LayerRegionPlan* local)
     {
         const auto& active = legacy_pipelines(mode);
         VkViewport viewport{};
@@ -2845,276 +3022,90 @@ namespace gcanvas
             : VkExtent2D{static_cast<std::uint32_t>(_width), static_cast<std::uint32_t>(_height)};
         clear_rect.layerCount = 1;
 
-        for (std::size_t sequence_index = first_sequence; sequence_index < end_sequence;
-             ++sequence_index)
+        if (pass.batches.empty())
+            return;
+        vkCmdBindIndexBuffer(command_buffer, indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                pipelineLayout, 0, 1, &descriptor_set, 0, nullptr);
+        auto current = viewport;
+        vkCmdSetViewport(command_buffer, 0, 1, &current);
+        rhi::RectI previous{};
+        bool rebind_legacy = false;
+        for (const auto& batch : pass.batches)
         {
-            const draw_sequence& sequence = draw_sequence_chain[sequence_index];
-            const std::uint32_t sequence_start =
-                static_cast<std::uint32_t>(sequence.start_index);
-            std::uint32_t sequence_end = terminal_instance;
-            if (sequence_index + 1U < end_sequence)
-            {
-                const draw_sequence& next = draw_sequence_chain[sequence_index + 1U];
-                sequence_end = next.convex_mask_active
-                                   ? next.mask_instance_index
-                                   : static_cast<std::uint32_t>(next.start_index);
-            }
-
-            vkCmdSetViewport(command_buffer, 0, 1, &viewport);
-            auto scissor = sequence.scissor;
+            auto box = batch.scissor;
             if (local)
             {
-                const LayerPixelRect rect{scissor.offset.x, scissor.offset.y,
-                    scissor.offset.x + static_cast<int>(scissor.extent.width),
-                    scissor.offset.y + static_cast<int>(scissor.extent.height)};
-                const auto area = detail::intersect_layer_rect(rect, local->capture);
-                scissor = area.empty() ? VkRect2D{{0,0},{0,0}} : VkRect2D{
-                    {area.x0-local->allocation.x0, area.y0-local->allocation.y0},
-                    {static_cast<std::uint32_t>(area.x1-area.x0),
-                     static_cast<std::uint32_t>(area.y1-area.y0)}};
+                const LayerPixelRect bounds{box.x, box.y, box.x + box.width, box.y + box.height};
+                const auto area = detail::intersect_layer_rect(bounds, local->capture);
+                if (area.empty())
+                    continue;
+                box = {area.x0 - local->allocation.x0, area.y0 - local->allocation.y0,
+                       area.x1 - area.x0, area.y1 - area.y0};
             }
-            if (scissor.extent.width == 0U || scissor.extent.height == 0U)
+            if (!(box == previous))
+            {
+                const VkRect2D rect{{box.x, box.y}, {static_cast<std::uint32_t>(box.width),
+                                                      static_cast<std::uint32_t>(box.height)}};
+                vkCmdSetScissor(command_buffer, 0, 1, &rect);
+                previous = box;
+            }
+            const auto x = viewport.x + batch.offset_x;
+            const auto y = viewport.y + batch.offset_y;
+            if (current.x != x || current.y != y)
+            {
+                current.x = x;
+                current.y = y;
+                vkCmdSetViewport(command_buffer, 0, 1, &current);
+            }
+            const auto key = rhi::PipelineKey::unpack(batch.pipeline);
+            if (key.shader.generation)
+            {
+                const bool text = key.vertex_layout == rhi::VertexLayout::MsdfGlyphVertex;
+                const auto& frame = frameResources[external_target_ ? 0U : currentFrame];
+                const auto set = frame.primitive_sets.at(batch.texture_binding);
+                vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                  active.primitives[text][key.clip_active]);
+                vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                        primitive_layout_, 0, 1, &set, 0, nullptr);
+                const VkDeviceSize offset = 512 + batch.vertex_byte_offset;
+                vkCmdBindVertexBuffers(command_buffer, 0, 1, &frame.primitive_buffer, &offset);
+                vkCmdDraw(command_buffer, text ? 6 * batch.instance_count : 4,
+                          text ? 1 : batch.instance_count, 0, 0);
+                rebind_legacy = true;
                 continue;
-            vkCmdSetScissor(command_buffer, 0, 1, &scissor);
-            vkCmdBindIndexBuffer(command_buffer, indexBuffer, 0, VK_INDEX_TYPE_UINT32);
-            vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                    pipelineLayout, 0, 1, &descriptor_set, 0, nullptr);
-
-            if (sequence.convex_mask_active)
+            }
+#ifdef GCANVAS_ENABLE_SHADER_RUNTIME
+            if (batch.material_index)
+            {
+                record_material_batch(command_buffer, batch, key.clip_active, mode);
+                rebind_legacy = true;
+                continue;
+            }
+#endif
+            if (rebind_legacy)
+            {
+                vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                        pipelineLayout, 0, 1, &descriptor_set, 0, nullptr);
+                rebind_legacy = false;
+            }
+            VkPipeline pipeline;
+            if (key.stencil_preset == rhi::StencilPreset::WriteClipBit)
             {
                 vkCmdClearAttachments(command_buffer, 1, &clear_stencil, 1, &clear_rect);
-                if (sequence.mask_triangle_count > 0U)
-                {
-                    vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                      active.convexMaskPipeline);
-                    vkCmdDrawIndexed(command_buffer,
-                                     static_cast<std::uint32_t>(rect_indices.size()),
-                                     sequence.mask_triangle_count, 0, 0,
-                                     sequence.mask_instance_index);
-                }
+                if (!batch.instance_count)
+                    continue;
+                pipeline = active.convexMaskPipeline;
             }
-
-            std::uint32_t cursor = sequence_start;
-            for (const path_draw& path : path_draws)
+            else if (key.stencil_preset == rhi::StencilPreset::Disabled)
             {
-                if (path.instance_index < sequence_start || path.instance_index >= sequence_end)
-                    continue;
-                if (path.instance_index > cursor)
-                {
-#ifdef GCANVAS_ENABLE_SHADER_RUNTIME
-                    record_plain_range(command_buffer, descriptor_set, cursor, path.instance_index,
-                                         sequence.convex_mask_active, mode);
-#else
-                    vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                      sequence.convex_mask_active ? active.clippedPipeline : active.pipeline);
-                    vkCmdDrawIndexed(command_buffer,
-                                     static_cast<std::uint32_t>(rect_indices.size()),
-                                     path.instance_index - cursor, 0, 0, cursor);
-#endif
-                }
-
-                if (path.blur_sample_count > 0U)
-                {
-                    const VkPipeline path_mask_pipeline = sequence.convex_mask_active
-                        ? (path.even_odd ? active.evenOddClippedMaskPipeline
-                                         : active.unionClippedMaskPipeline)
-                        : (path.even_odd ? active.evenOddMaskPipeline : active.unionMaskPipeline);
-                    for (std::uint32_t sample = 0; sample < path.blur_sample_count; ++sample)
-                    {
-                        const vec2 offset =
-                            path_sample_offsets[path.sample_offset_index + sample];
-                        VkViewport shifted_viewport = viewport;
-                        shifted_viewport.x += offset.get_x();
-                        shifted_viewport.y += offset.get_y();
-                        vkCmdSetViewport(command_buffer, 0, 1, &shifted_viewport);
-                        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                          path_mask_pipeline);
-                        vkCmdDrawIndexed(command_buffer,
-                                         static_cast<std::uint32_t>(rect_indices.size()),
-                                         path.mask_count, 0, 0, path.instance_index);
-                        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                          sequence.convex_mask_active
-                                              ? active.clippedPathPaintPipeline
-                                              : active.pathPaintPipeline);
-                        vkCmdDrawIndexed(command_buffer,
-                                         static_cast<std::uint32_t>(rect_indices.size()), 1, 0,
-                                         0, path.instance_index + path.mask_count + sample);
-                        if (sequence.convex_mask_active)
-                        {
-                            vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                              active.pathClearPipeline);
-                            vkCmdDrawIndexed(command_buffer,
-                                             static_cast<std::uint32_t>(rect_indices.size()),
-                                             path.mask_count, 0, 0, path.instance_index);
-                        }
-                    }
-                    vkCmdSetViewport(command_buffer, 0, 1, &viewport);
-                    cursor = path.instance_index + path.mask_count + path.blur_sample_count;
-                    continue;
-                }
-
-                if (path.erosion_sample_count > 0U)
-                {
-                    for (std::uint32_t sample = 0; sample < path.erosion_sample_count; ++sample)
-                    {
-                        const vec2 offset =
-                            path_sample_offsets[path.sample_offset_index + sample];
-                        VkViewport shifted_viewport = viewport;
-                        shifted_viewport.x += offset.get_x();
-                        shifted_viewport.y += offset.get_y();
-                        vkCmdSetViewport(command_buffer, 0, 1, &shifted_viewport);
-                        const VkPipeline base_mask_pipeline = sequence.convex_mask_active
-                            ? (path.even_odd ? active.evenOddClippedMaskPipeline
-                                             : active.unionClippedMaskPipeline)
-                            : (path.even_odd ? active.evenOddMaskPipeline : active.unionMaskPipeline);
-                        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                          base_mask_pipeline);
-                        vkCmdDrawIndexed(command_buffer,
-                                         static_cast<std::uint32_t>(rect_indices.size()),
-                                         path.mask_count, 0, 0, path.instance_index);
-
-                        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                          active.pathClearPipeline);
-                        vkCmdDrawIndexed(command_buffer,
-                                         static_cast<std::uint32_t>(rect_indices.size()),
-                                         path.erosion_mask_count, 0, 0,
-                                         path.instance_index + path.mask_count);
-
-                        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                          sequence.convex_mask_active ? active.clippedPathPaintPipeline
-                                                                      : active.pathPaintPipeline);
-                        vkCmdDrawIndexed(command_buffer,
-                                         static_cast<std::uint32_t>(rect_indices.size()), 1, 0,
-                                         0, path.instance_index + path.mask_count +
-                                                path.erosion_mask_count + sample);
-
-                        if (sequence.convex_mask_active)
-                        {
-                            vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                              active.pathClearPipeline);
-                            vkCmdDrawIndexed(command_buffer,
-                                             static_cast<std::uint32_t>(rect_indices.size()),
-                                             path.mask_count, 0, 0, path.instance_index);
-                        }
-                    }
-                    vkCmdSetViewport(command_buffer, 0, 1, &viewport);
-                    cursor = path.instance_index + path.mask_count +
-                             path.erosion_mask_count + path.erosion_sample_count;
-                    continue;
-                }
-
-                if (path.inset_sample_count > 0U)
-                {
-                    const VkPipeline original_mask_pipeline = sequence.convex_mask_active
-                        ? (path.even_odd ? active.evenOddClippedMaskPipeline
-                                         : active.unionClippedMaskPipeline)
-                        : (path.even_odd ? active.evenOddMaskPipeline : active.unionMaskPipeline);
-                    vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                      original_mask_pipeline);
-                    vkCmdDrawIndexed(command_buffer,
-                                     static_cast<std::uint32_t>(rect_indices.size()),
-                                     path.mask_count, 0, 0, path.instance_index);
-
-                    std::uint32_t sample_instance = path.instance_index + path.mask_count;
-                    for (std::uint32_t sample = 0; sample < path.inset_sample_count; ++sample)
-                    {
-                        const vec2 offset =
-                            path_sample_offsets[path.sample_offset_index + sample];
-                        VkViewport shifted_viewport = viewport;
-                        shifted_viewport.x += offset.get_x();
-                        shifted_viewport.y += offset.get_y();
-                        vkCmdSetViewport(command_buffer, 0, 1, &shifted_viewport);
-                        const VkPipeline shifted_mask_pipeline = sequence.convex_mask_active
-                            ? (path.shifted_even_odd ? active.shiftedEvenOddClippedMaskPipeline
-                                             : active.shiftedUnionClippedMaskPipeline)
-                            : (path.shifted_even_odd ? active.shiftedEvenOddMaskPipeline
-                                             : active.shiftedUnionMaskPipeline);
-                        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                          shifted_mask_pipeline);
-                        vkCmdDrawIndexed(command_buffer,
-                                         static_cast<std::uint32_t>(rect_indices.size()),
-                                         path.shifted_base_count, 0, 0, sample_instance);
-                        if (path.shifted_extra_count > 0U)
-                        {
-                            vkCmdBindPipeline(
-                                command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                sequence.convex_mask_active ? active.shiftedUnionClippedMaskPipeline
-                                                            : active.shiftedUnionMaskPipeline);
-                            vkCmdDrawIndexed(
-                                command_buffer,
-                                static_cast<std::uint32_t>(rect_indices.size()),
-                                path.shifted_extra_count, 0, 0,
-                                sample_instance + path.shifted_base_count);
-                        }
-
-                        vkCmdBindPipeline(
-                            command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            sequence.convex_mask_active ? active.clippedInsetPathPaintPipeline
-                                                        : active.insetPathPaintPipeline);
-                        vkCmdDrawIndexed(command_buffer,
-                                         static_cast<std::uint32_t>(rect_indices.size()),
-                                         1, 0, 0, sample_instance + path.shifted_base_count +
-                                                      path.shifted_extra_count + sample);
-
-                        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                          active.shiftedPathClearPipeline);
-                        vkCmdDrawIndexed(command_buffer,
-                                         static_cast<std::uint32_t>(rect_indices.size()),
-                                         path.shifted_base_count + path.shifted_extra_count,
-                                         0, 0, sample_instance);
-                    }
-
-                    vkCmdSetViewport(command_buffer, 0, 1, &viewport);
-
-                    vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                      active.pathClearPipeline);
-                    vkCmdDrawIndexed(command_buffer,
-                                     static_cast<std::uint32_t>(rect_indices.size()),
-                                     path.mask_count, 0, 0, path.instance_index);
-                    cursor = sample_instance + path.shifted_base_count +
-                             path.shifted_extra_count + path.inset_sample_count;
-                    continue;
-                }
-
-                const VkPipeline path_mask_pipeline = sequence.convex_mask_active
-                    ? (path.even_odd ? active.evenOddClippedMaskPipeline
-                                     : active.unionClippedMaskPipeline)
-                    : (path.even_odd ? active.evenOddMaskPipeline : active.unionMaskPipeline);
-                vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                  path_mask_pipeline);
-                vkCmdDrawIndexed(command_buffer,
-                                 static_cast<std::uint32_t>(rect_indices.size()),
-                                 path.mask_count, 0, 0, path.instance_index);
-                vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                  sequence.convex_mask_active ? active.clippedPathPaintPipeline
-                                                              : active.pathPaintPipeline);
-                vkCmdDrawIndexed(command_buffer,
-                                 static_cast<std::uint32_t>(rect_indices.size()), 1, 0, 0,
-                                 path.instance_index + path.mask_count);
-
-                if (sequence.convex_mask_active)
-                {
-                    vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                      active.pathClearPipeline);
-                    vkCmdDrawIndexed(command_buffer,
-                                     static_cast<std::uint32_t>(rect_indices.size()),
-                                     path.mask_count, 0, 0, path.instance_index);
-                }
-                cursor = path.instance_index + path.mask_count + 1U;
+                pipeline = key.clip_active ? active.clippedPipeline : active.pipeline;
             }
-            if (cursor < sequence_end)
-            {
-#ifdef GCANVAS_ENABLE_SHADER_RUNTIME
-                record_plain_range(command_buffer, descriptor_set, cursor, sequence_end,
-                                     sequence.convex_mask_active, mode);
-#else
-                vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                  sequence.convex_mask_active ? active.clippedPipeline : active.pipeline);
-                vkCmdDrawIndexed(command_buffer,
-                                 static_cast<std::uint32_t>(rect_indices.size()),
-                                 sequence_end - cursor, 0, 0, cursor);
-#endif
-            }
+            else
+                pipeline = active.path(key.stencil_preset, key.clip_active);
+            vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            vkCmdDrawIndexed(command_buffer, batch.index_count, batch.instance_count, 0, 0,
+                             batch.first_instance);
         }
     }
 
@@ -3134,9 +3125,7 @@ namespace gcanvas
         begin_info.clearValueCount = static_cast<std::uint32_t>(clear_values.size());
         begin_info.pClearValues = clear_values.data();
         vkCmdBeginRenderPass(command_buffer, &begin_info, VK_SUBPASS_CONTENTS_INLINE);
-        record_draw_sequences(command_buffer, descriptor_set, 0, draw_sequence_chain.size(),
-                              static_cast<std::uint32_t>(storage.size()), target_alpha_);
-
+        record_draw_pass(command_buffer, descriptor_set, packet_.passes[0], target_alpha_);
         vkCmdEndRenderPass(command_buffer);
     }
 
@@ -3206,7 +3195,6 @@ namespace gcanvas
 
     void ContextImplVulkan::record_external_frame()
     {
-        sync_external_target();
 #ifdef GCANVAS_ENABLE_SHADER_RUNTIME
         if (!layer_boundaries_.empty())
             prepare_layer_resources(frameResources[0]);
@@ -3265,6 +3253,8 @@ namespace gcanvas
         local_layer_region_.reset();
 #endif
         storage.clear();
+        image_versions_.clear();
+        reserved_samplers_ = 0;
         path_draws.clear();
         path_sample_offsets.clear();
         if (draw_sequence_chain.empty())
@@ -3290,6 +3280,21 @@ namespace gcanvas
 
     void ContextImplVulkan::create_semaphores()
     {
+        const auto* shared = VulkanSharedInfo::getInstance();
+        const auto physical = shared->bestPhysicalDevice;
+        std::uint32_t count = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, nullptr);
+        std::vector<VkQueueFamilyProperties> families(count);
+        vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, families.data());
+        const auto bits = families.at(shared->queueFamilyIndex).timestampValidBits;
+        if (bits > 0 && bits <= 64)
+        {
+            VkPhysicalDeviceProperties properties{};
+            vkGetPhysicalDeviceProperties(physical, &properties);
+            timestamp_mask_ = std::numeric_limits<std::uint64_t>::max() >> (64 - bits);
+            timestamp_ms_ = properties.limits.timestampPeriod / 1000000.0;
+        }
+
         VkFenceCreateInfo fenceCreateInfo{};
         fenceCreateInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         fenceCreateInfo.pNext = nullptr;
@@ -3318,9 +3323,8 @@ namespace gcanvas
     void ContextImplVulkan::initialize_resources()
     {
         const std::uint8_t buffer[4] = {0, 0, 0, 0};
-        dummy =
-            std::make_unique<ImageImplVulkan>(1, 1, 4, buffer, sizeof(buffer), ImageConfig{});
-        dummy->upload(commandPool, queue);
+        fallback_ = createTexture({}, buffer);
+        dummy = &texture(fallback_);
     }
 
     void ContextImplVulkan::release_swapchain_targets() noexcept
@@ -3387,6 +3391,8 @@ namespace gcanvas
         storage.shrink_to_fit();
         path_draws.shrink_to_fit();
         path_sample_offsets.shrink_to_fit();
+        packet_ = {};
+        frame_graph_ = {};
 #ifdef GCANVAS_ENABLE_SHADER_RUNTIME
         material_image_draws_.shrink_to_fit();
         material_parameters_.shrink_to_fit();
@@ -3427,10 +3433,14 @@ namespace gcanvas
             {
                 if (frame.render_fence != VK_NULL_HANDLE)
                     vkDestroyFence(device, frame.render_fence, nullptr);
+                if (frame.timestamps)
+                    vkDestroyQueryPool(device, frame.timestamps, nullptr);
                 if (frame.image_available != VK_NULL_HANDLE)
                     vkDestroySemaphore(device, frame.image_available, nullptr);
                 if (frame.rendering_complete != VK_NULL_HANDLE)
                     vkDestroySemaphore(device, frame.rendering_complete, nullptr);
+                frame.timestamps = VK_NULL_HANDLE;
+                frame.timestamps_pending = false;
                 frame.render_fence = VK_NULL_HANDLE;
                 frame.image_available = VK_NULL_HANDLE;
                 frame.rendering_complete = VK_NULL_HANDLE;
@@ -3654,8 +3664,12 @@ namespace gcanvas
 #ifdef GCANVAS_ENABLE_SHADER_RUNTIME
         destroy_material_runtime();
 #endif
+        image_versions_.clear();
+        for (auto& frame : frameResources)
+            frame.image_versions.clear();
         release_owned_resources();
-        dummy.reset();
+        release_packet_textures();
+        dummy = nullptr;
 
         if (descriptorPool != VK_NULL_HANDLE)
             vkDestroyDescriptorPool(device, descriptorPool, nullptr);
@@ -3671,6 +3685,8 @@ namespace gcanvas
                                  frame.storage_allocation);
             if (frame.render_fence != VK_NULL_HANDLE)
                 vkDestroyFence(device, frame.render_fence, nullptr);
+            if (frame.timestamps)
+                vkDestroyQueryPool(device, frame.timestamps, nullptr);
             if (frame.image_available != VK_NULL_HANDLE)
                 vkDestroySemaphore(device, frame.image_available, nullptr);
             if (frame.rendering_complete != VK_NULL_HANDLE)
@@ -3901,17 +3917,144 @@ namespace gcanvas
         }
     }
 
+    void ContextImplVulkan::release_primitives(frame_resources& frame) noexcept
+    {
+        auto* shared = VulkanSharedInfo::getInstance();
+        vkDestroyDescriptorPool(shared->device, frame.primitive_pool, nullptr);
+        if (frame.primitive_buffer)
+            vmaDestroyBuffer(shared->allocator, frame.primitive_buffer, frame.primitive_allocation);
+        frame.primitive_pool = {};
+        frame.primitive_buffer = {};
+        frame.primitive_allocation = {};
+        frame.primitive_mapped = nullptr;
+        frame.primitive_capacity = frame.primitive_set_capacity = 0;
+        frame.primitive_sets.clear();
+    }
+
+    void ContextImplVulkan::upload_primitives(frame_resources& frame)
+    {
+        const auto bytes = packet_.primitive_bytes;
+        if (bytes.empty())
+            return;
+        auto* shared = VulkanSharedInfo::getInstance();
+        const auto device = shared->device;
+        const auto needed = 512 + bytes.size();
+        if (frame.primitive_capacity < needed)
+        {
+            release_primitives(frame);
+            VmaAllocationInfo allocation{};
+            vku::create_buffer(needed, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                               frame.primitive_buffer, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                               VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, frame.primitive_allocation,
+                               VMA_ALLOCATION_CREATE_MAPPED_BIT, &allocation);
+            if (!allocation.pMappedData)
+                throw std::runtime_error("Vulkan primitive buffer mapping failed");
+            frame.primitive_mapped = allocation.pMappedData;
+            frame.primitive_capacity = needed;
+        }
+        // Vulkan guarantees minUniformBufferOffsetAlignment <= 256.
+        auto* dst = static_cast<std::uint8_t*>(frame.primitive_mapped);
+        const frontend::PassGlobals globals(_width, _height, false);
+        const frontend::AnalyticParams params{};
+        std::memcpy(dst, &globals, sizeof(globals));
+        std::memcpy(dst + 256, &params, sizeof(params));
+        std::memcpy(dst + 512, bytes.data(), bytes.size());
+
+        auto& sets = frame.primitive_sets;
+        sets.clear();
+        for (const auto& pass : packet_.passes)
+            for (const auto& batch : pass.batches)
+                if (rhi::PipelineKey::unpack(batch.pipeline).shader.generation)
+                    sets.try_emplace(batch.texture_binding);
+        if (sets.size() > frame.primitive_set_capacity)
+        {
+            const auto count = static_cast<std::uint32_t>(sets.size());
+            const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * count},
+                {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 2 * count}, {VK_DESCRIPTOR_TYPE_SAMPLER, 2 * count}};
+            VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+            pool.maxSets = count;
+            pool.poolSizeCount = 3;
+            pool.pPoolSizes = sizes;
+            VkDescriptorPool created{};
+            vku::err_check(vkCreateDescriptorPool(device, &pool, nullptr, &created));
+            vkDestroyDescriptorPool(device, frame.primitive_pool, nullptr);
+            frame.primitive_pool = created;
+            frame.primitive_set_capacity = count;
+        }
+        else
+            vku::err_check(vkResetDescriptorPool(device, frame.primitive_pool, 0));
+
+        VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        allocate.descriptorPool = frame.primitive_pool;
+        allocate.descriptorSetCount = 1;
+        allocate.pSetLayouts = &primitive_set_layout_;
+        const VkDescriptorBufferInfo buffers[] = {{frame.primitive_buffer, 0, sizeof(globals)},
+                                                  {frame.primitive_buffer, 256, sizeof(params)}};
+        for (auto& [index, set] : sets)
+        {
+            vku::err_check(vkAllocateDescriptorSets(device, &allocate, &set));
+            const auto* atlas = index ? images.at(index - 1) : dummy;
+            const VkDescriptorImageInfo image{atlas->_sampler, atlas->_imageView,
+                                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            VkWriteDescriptorSet writes[6]{};
+            for (std::uint32_t i = 0; i < 6; ++i)
+            {
+                auto& write = writes[i];
+                write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                write.dstSet = set;
+                write.dstBinding = i;
+                write.descriptorCount = 1;
+                write.descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER :
+                                       i < 4 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE :
+                                               VK_DESCRIPTOR_TYPE_SAMPLER;
+                if (i < 2)
+                    write.pBufferInfo = &buffers[i];
+                else
+                    write.pImageInfo = &image;
+            }
+            vkUpdateDescriptorSets(device, 6, writes, 0, nullptr);
+        }
+    }
+
     void ContextImplVulkan::update_storage(frame_resources& frame)
     {
         if (storage.size() > uniform_rect_capacity)
             throw std::logic_error("Vulkan draw storage invariant violated");
         ensure_storage_capacity(frame, storage.size());
-        const VkDeviceSize bufferSize = storage.size() * sizeof(uniform_rect);
+        upload_primitives(frame);
+        if (!frame.image_versions.empty() || !image_versions_.empty())
+        {
+            // This frame slot is idle. Restore any transient array entries from
+            // its previous use before releasing the views they referenced.
+            const auto bind = [&](int slot, const ImageImplVulkan& image) {
+                const VkDescriptorImageInfo info{image._sampler, image._imageView,
+                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+                write.dstSet = frame.descriptor_set;
+                write.dstBinding = 1;
+                write.dstArrayElement = static_cast<std::uint32_t>(slot);
+                write.descriptorCount = 1;
+                write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                write.pImageInfo = &info;
+                vkUpdateDescriptorSets(VulkanSharedInfo::getInstance()->device, 1, &write, 0, nullptr);
+            };
+            for (const auto& previous : frame.image_versions)
+            {
+                const int slot = previous->_sampler_index;
+                if (slot >= 0)
+                    bind(slot, static_cast<std::size_t>(slot) < images.size() ? *images[slot] : *dummy);
+            }
+            frame.image_versions = image_versions_;
+            for (const auto& version : frame.image_versions)
+                if (version->_sampler_index >= 0)
+                    bind(version->_sampler_index, *version);
+        }
+        const VkDeviceSize bufferSize = packet_.uniform_bytes.size();
 
         if (frame.storage_mapped_data == nullptr)
             throw std::logic_error("Vulkan storage buffer is not mapped");
         if (bufferSize > 0)
-            std::memcpy(frame.storage_mapped_data, storage.data(), bufferSize);
+            std::memcpy(frame.storage_mapped_data, packet_.uniform_bytes.data(), bufferSize);
 #ifdef GCANVAS_ENABLE_SHADER_RUNTIME
         update_material_storage(frame);
 #endif

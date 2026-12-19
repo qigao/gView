@@ -5,6 +5,8 @@
 #include "../../layer_region_plan.hpp"
 #include "gl_backend.hpp"
 #include "gl_api.hpp"
+#include "../../frontend/frame_graph_2d.hpp"
+#include "../../rhi/packet_device.hpp"
 
 #include <string>
 #include <vector>
@@ -27,7 +29,7 @@ namespace gcanvas
 {
 namespace GCANVAS_GL_PROFILE_NAMESPACE
 {
-    class ContextImplGl : public Context
+    class ContextImplGl : public Context, public rhi::PacketDevice<ImageImplGl>
     {
     public:
         static constexpr int shader_texture_array_size = 10;
@@ -127,13 +129,28 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
         };
 
        
-        std::unique_ptr<ImageImplGl> dummy;
+        frontend::FrameGraph2D frame_graph_;
+        GLuint primitive_programs_[2]{};
+        GLuint primitive_buffers_[3]{};
+        GLuint primitive_vao_{};
+        GLint atlas_locations_[2]{};
+        void create_primitive_programs();
+        void draw_primitive(const rhi::DrawBatch& batch, const rhi::UnpackedPipelineKey& key);
+        void upload_packet_texture(ImageImplGl& image) override { image.upload(); }
+        void encode_packet(const rhi::FramePacket&, rhi::SurfaceTarget&) override;
+        void notifyContextLost() noexcept override;
+        void abandon_packet_texture(ImageImplGl& image) noexcept override
+        {
+            // Never delete names belonging to a lost EGL context.
+            image._uploaded = false;
+        }
         struct texture_batch
         {
             std::array<ImageImplGl*, shader_texture_array_size> images{};
             int count = 0;
         };
         std::vector<texture_batch> texture_batches;
+        std::vector<std::unique_ptr<ImageImplGl>> image_versions_;
 
         //std::vector<vertex> rect_vertices = {{vec2(0)}, {vec2(1, 0)}, {vec2(0, 1)}, {vec2(1)}};
         std::vector<uint32_t> rect_indices = {0, 1, 2, 1, 3, 2};
@@ -240,6 +257,7 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
         GLuint vertex_array_object{};
         GLuint vertex_buffer{};
         GLuint index_buffer{};
+        bool use_uniform_rects_ = false;
 
         GLuint storageBuffer{};
 

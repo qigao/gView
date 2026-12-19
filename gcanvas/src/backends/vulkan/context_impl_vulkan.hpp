@@ -1,6 +1,9 @@
 #ifndef GCANVAS_VULKAN_CONTEXT_HPP
 #define GCANVAS_VULKAN_CONTEXT_HPP
 
+#include "../../frontend/frame_graph_2d.hpp"
+#include "../../rhi/packet_device.hpp"
+#include <map>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -29,7 +32,7 @@
 
 namespace gcanvas
 {
-    class ContextImplVulkan : public Context
+    class ContextImplVulkan : public Context, public rhi::PacketDevice<ImageImplVulkan>
     {
     public:
         struct uniform_rect
@@ -82,20 +85,7 @@ namespace gcanvas
             std::uint32_t mask_triangle_count = 0;
             bool convex_mask_active = false;
         };
-        struct path_draw
-        {
-            std::uint32_t instance_index;
-            std::uint32_t mask_count;
-            bool even_odd;
-            std::uint32_t inset_sample_count = 0;
-            std::uint32_t shifted_base_count = 0;
-            std::uint32_t shifted_extra_count = 0;
-            bool shifted_even_odd = false;
-            std::uint32_t erosion_mask_count = 0;
-            std::uint32_t erosion_sample_count = 0;
-            std::uint32_t sample_offset_index = 0;
-            std::uint32_t blur_sample_count = 0;
-        };
+        using path_draw = frontend::PathDraw;
 
         static constexpr VkSampleCountFlagBits msaa_samples = VK_SAMPLE_COUNT_4_BIT;
 #ifdef GCANVAS_ENABLE_SHADER_RUNTIME
@@ -113,8 +103,20 @@ namespace gcanvas
             VkDescriptorSet texture_set = VK_NULL_HANDLE;
         };
 #endif
+        using ImageVersions = std::vector<std::shared_ptr<ImageImplVulkan>>;
+        ImageVersions image_versions_;
+        std::size_t reserved_samplers_ = 0;
+
         struct frame_resources
         {
+            ImageVersions image_versions;
+            VkDescriptorPool primitive_pool{};
+            VkBuffer primitive_buffer{};
+            VmaAllocation primitive_allocation{};
+            std::size_t primitive_capacity = 0;
+            std::size_t primitive_set_capacity = 0;
+            std::map<std::uint32_t, VkDescriptorSet> primitive_sets;
+            void* primitive_mapped = nullptr;
             VkBuffer storage_buffer = VK_NULL_HANDLE;
             VmaAllocation storage_allocation = nullptr;
             void* storage_mapped_data = nullptr;
@@ -123,6 +125,8 @@ namespace gcanvas
             VkSemaphore image_available = VK_NULL_HANDLE;
             VkSemaphore rendering_complete = VK_NULL_HANDLE;
             VkFence render_fence = VK_NULL_HANDLE;
+            VkQueryPool timestamps = VK_NULL_HANDLE;
+            bool timestamps_pending = false;
 #ifdef GCANVAS_ENABLE_SHADER_RUNTIME
             VkBuffer material_buffer = VK_NULL_HANDLE;
             VmaAllocation material_allocation = nullptr;
@@ -249,7 +253,13 @@ namespace gcanvas
                                 VkDescriptorSet descriptor_set);
 #endif
 
-        std::unique_ptr<ImageImplVulkan> dummy;
+        ImageImplVulkan* dummy = nullptr;
+        VkDescriptorSetLayout primitive_set_layout_{};
+        VkPipelineLayout primitive_layout_{};
+        void upload_packet_texture(ImageImplVulkan& image) override { image.upload(commandPool, queue); }
+        void encode_packet(const rhi::FramePacket&, rhi::SurfaceTarget&) override;
+        void upload_primitives(frame_resources&);
+        void release_primitives(frame_resources&) noexcept;
         std::vector<ImageImplVulkan*> images;
 
         // std::vector<vertex> rect_vertices = {{vec2(0)}, {vec2(1, 0)}, {vec2(0, 1)}, {vec2(1)}};
@@ -309,20 +319,20 @@ namespace gcanvas
             VkPipeline pipeline{};
             VkPipeline clippedPipeline{};
             VkPipeline convexMaskPipeline{};
-            VkPipeline evenOddMaskPipeline{};
-            VkPipeline unionMaskPipeline{};
-            VkPipeline pathPaintPipeline{};
-            VkPipeline evenOddClippedMaskPipeline{};
-            VkPipeline unionClippedMaskPipeline{};
-            VkPipeline clippedPathPaintPipeline{};
-            VkPipeline pathClearPipeline{};
-            VkPipeline shiftedEvenOddMaskPipeline{};
-            VkPipeline shiftedUnionMaskPipeline{};
-            VkPipeline shiftedEvenOddClippedMaskPipeline{};
-            VkPipeline shiftedUnionClippedMaskPipeline{};
-            VkPipeline insetPathPaintPipeline{};
-            VkPipeline clippedInsetPathPaintPipeline{};
-            VkPipeline shiftedPathClearPipeline{};
+            std::array<std::array<VkPipeline, 2>, 2> primitives{};
+            static constexpr auto preset_count =
+                static_cast<std::size_t>(rhi::StencilPreset::InsetSourceInvert) + 1;
+            std::array<std::array<VkPipeline, 2>, preset_count> paths{};
+
+            VkPipeline& path(rhi::StencilPreset op, bool clip)
+            {
+                return paths[static_cast<std::size_t>(op)][clip];
+            }
+
+            VkPipeline path(rhi::StencilPreset op, bool clip) const
+            {
+                return paths[static_cast<std::size_t>(op)][clip];
+            }
         };
         legacy_pipeline_set root_pipelines_{};
 #ifdef GCANVAS_ENABLE_SHADER_RUNTIME
@@ -340,12 +350,25 @@ namespace gcanvas
         std::array<frame_resources, frames_in_flight> frameResources{};
         std::vector<VkFence> imagesInFlight;
         std::size_t currentFrame = 0U;
+        std::uint64_t timestamp_mask_ = 0;
+        double timestamp_ms_ = 0;
+        double gpu_time_ms_ = 0;
+        bool timing_requested_ = false;
 
         explicit ContextImplVulkan(const vulkan::CreateInfo& create_info);
         explicit ContextImplVulkan(const vulkan::ExternalCreateInfo& create_info);
         ~ContextImplVulkan() override;
 
         Backend backend() const noexcept override { return Backend::Vulkan; }
+        bool take_gpu_time_ms(double& milliseconds) noexcept override
+        {
+            timing_requested_ = true;
+            if (gpu_time_ms_ <= 0)
+                return false;
+            milliseconds = gpu_time_ms_;
+            gpu_time_ms_ = 0;
+            return true;
+        }
         void stroke_rect(float x, float y, float width, float height) override;
         void stroke_rounded_rect(float x, float y, float width, float height,
                                  float border_radius) override;
@@ -400,9 +423,8 @@ namespace gcanvas
                                    Image& image, bool tint, float src_x, float src_y,
                                    float src_width, float src_height, const Transform& transform);
         void update_material_storage(frame_resources& frame);
-        void record_plain_range(VkCommandBuffer command_buffer, VkDescriptorSet legacy_set,
-                                std::uint32_t first, std::uint32_t end, bool clipped,
-                                TargetAlphaMode mode);
+        void record_material_batch(VkCommandBuffer command_buffer, const rhi::DrawBatch& batch,
+                                   bool clipped, TargetAlphaMode mode);
 #endif
         void draw_rounded_image(float x, float y, float width, float height, Image& image,
                                 float border_radius, bool tint = false) override;
@@ -509,11 +531,12 @@ namespace gcanvas
         void record_command_buffer(std::uint32_t image_index, VkDescriptorSet descriptor_set);
         void record_draw_commands(VkCommandBuffer command_buffer, VkFramebuffer framebuffer,
                                   VkDescriptorSet descriptor_set);
-        void record_draw_sequences(VkCommandBuffer command_buffer, VkDescriptorSet descriptor_set,
-                                   std::size_t first_sequence, std::size_t end_sequence,
-                                   std::uint32_t terminal_instance,
-                                   TargetAlphaMode mode,
-                                   const detail::LayerRegionPlan* local = nullptr);
+        frontend::FrameGraph2D frame_graph_;
+        rhi::FramePacket packet_;
+        rhi::FramePacket compile_frame();
+        void record_draw_pass(VkCommandBuffer command_buffer, VkDescriptorSet descriptor_set,
+                              const rhi::RenderPassCmd& pass, TargetAlphaMode mode,
+                              const detail::LayerRegionPlan* local = nullptr);
         void record_external_frame();
         void sync_external_target();
         void append_uniform(uniform_rect value);

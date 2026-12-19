@@ -39,6 +39,13 @@
 #include <GLFW/glfw3native.h>
 #elif defined(__APPLE__)
 #include "ime_macos.hpp"
+#ifdef GCANVAS_HAS_METAL
+#import <AppKit/AppKit.h>
+#import <QuartzCore/CAMetalLayer.h>
+#define GLFW_EXPOSE_NATIVE_COCOA
+#include <GLFW/glfw3native.h>
+#include "gcanvas/backends/metal.hpp"
+#endif
 #elif defined(GCANVAS_HAS_X11)
 #define GLFW_EXPOSE_NATIVE_X11
 #include <GLFW/glfw3native.h>
@@ -904,6 +911,34 @@ namespace gcanvas
         return _vsync;
     }
 
+    int Window::refresh_rate_hz()
+    {
+        auto* window = getImpl(this)->_glfw_window;
+        auto* selected = glfwGetWindowMonitor(window);
+        if (!selected)
+        {
+            int x, y, w, h, count = 0;
+            glfwGetWindowPos(window, &x, &y);
+            glfwGetWindowSize(window, &w, &h);
+            auto** monitors = glfwGetMonitors(&count);
+            double largest = 0;
+            for (int i = 0; i < count; ++i)
+            {
+                int mx, my, mw, mh;
+                glfwGetMonitorWorkarea(monitors[i], &mx, &my, &mw, &mh);
+                const double dx = (std::min)(double(x) + w, double(mx) + mw) - (std::max)(x, mx);
+                const double dy = (std::min)(double(y) + h, double(my) + mh) - (std::max)(y, my);
+                if (dx > 0 && dy > 0 && dx * dy > largest)
+                {
+                    largest = dx * dy;
+                    selected = monitors[i];
+                }
+            }
+        }
+        const auto* mode = selected ? glfwGetVideoMode(selected) : nullptr;
+        return mode ? mode->refreshRate : 0;
+    }
+
     int Window::get_width()
     {
         WindowImpl* impl = getImpl(this);
@@ -1018,6 +1053,22 @@ namespace gcanvas
 #else
             throw std::logic_error("gCanvas was built without the Vulkan backend");
 #endif
+        case Backend::Metal:
+#ifdef GCANVAS_HAS_METAL
+        {
+            NSWindow* window = glfwGetCocoaWindow(impl->_glfw_window);
+            NSView* view = window.contentView;
+            CAMetalLayer* layer = [CAMetalLayer layer];
+            layer.contentsScale = window.backingScaleFactor;
+            view.wantsLayer = YES;
+            view.layer = layer;
+            context = metal::create_context(
+                {impl->canvas_metrics(), {}, (__bridge void*)layer, _vsync});
+            break;
+        }
+#else
+            throw std::logic_error("gCanvas was built without the Metal backend");
+#endif
         case Backend::OpenGLES:
         case Backend::WebGPU:
             throw std::logic_error("gCanvas::Window requires a GLFW backend");
@@ -1091,6 +1142,12 @@ namespace gcanvas
             throw std::invalid_argument("OpenGL was not enabled in this gCanvas build");
         }
 #endif
+#ifndef GCANVAS_HAS_METAL
+        if (_backend == Backend::Metal)
+        {
+            throw std::invalid_argument("Metal was not enabled in this gCanvas build");
+        }
+#endif
 #ifndef GCANVAS_HAS_VULKAN
         if (_backend == Backend::Vulkan)
         {
@@ -1109,7 +1166,7 @@ namespace gcanvas
         }
 
         glfwDefaultWindowHints();
-        if (_backend == Backend::Vulkan)
+        if (_backend == Backend::Vulkan || _backend == Backend::Metal)
         {
             glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         }
@@ -1276,7 +1333,8 @@ namespace gcanvas
     {
         std::string full_title = config.title;
 #ifndef NDEBUG
-        full_title += _backend == Backend::Vulkan ? " - [Vulkan]" : " - [OpenGL]";
+        full_title += _backend == Backend::Vulkan ? " - [Vulkan]"
+                    : _backend == Backend::Metal ? " - [Metal]" : " - [OpenGL]";
 #endif
 
         _glfw_window =

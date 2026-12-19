@@ -57,6 +57,11 @@ namespace
                 options.backend = gcanvas::Backend::Vulkan;
                 backend_selected = true;
             }
+            else if (!backend_selected && argument == "metal")
+            {
+                options.backend = gcanvas::Backend::Metal;
+                backend_selected = true;
+            }
             else if (argument == "--smoke")
             {
                 options.smoke = true;
@@ -64,7 +69,7 @@ namespace
             else
             {
                 throw std::invalid_argument(
-                    "usage: gcanvas_showcase [opengl|vulkan] [--smoke]");
+                    "usage: gcanvas_showcase [opengl|vulkan|metal] [--smoke]");
             }
         }
         return options;

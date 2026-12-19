@@ -27,6 +27,7 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
         GLint _internal_format;
 
         bool _uploaded = false;
+        ImageConfig config() const noexcept { return _imageConfig; }
 
         void upload();
         void upload_sparse(int populated_rows);

@@ -2,6 +2,7 @@
 #define VK_ENABLE_BETA_EXTENSIONS
 #endif
 #include "vulkan_shared_info.hpp"
+#include "gcanvas/backends/vulkan.hpp"
 
 #include <cstring>
 #include <iostream>
@@ -38,6 +39,27 @@ namespace gcanvas
 
     VulkanSharedInfo* VulkanSharedInfo::_instance = nullptr;
     std::size_t VulkanSharedInfo::_reference_count = 0;
+
+    class vulkan::DeviceLease final
+    {
+    public:
+        DeviceLease() { VulkanSharedInfo::retain_owned_device(); }
+        DeviceLease(const DeviceLease&) = delete;
+        DeviceLease& operator=(const DeviceLease&) = delete;
+        ~DeviceLease() { VulkanSharedInfo::release(); }
+    };
+
+    std::shared_ptr<vulkan::DeviceLease> vulkan::retain_device()
+    {
+        return std::make_shared<DeviceLease>();
+    }
+
+    void VulkanSharedInfo::retain_owned_device()
+    {
+        if (!getInstance()->owns_device_)
+            throw std::logic_error("Cannot retain an externally owned Vulkan device");
+        ++_reference_count;
+    }
 
     VulkanSharedInfo::VulkanSharedInfo(std::vector<std::string> required_extensions)
         : enabled_extensions_(std::move(required_extensions))

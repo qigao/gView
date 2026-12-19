@@ -34,7 +34,8 @@ namespace gcanvas
         OpenGL,
         OpenGLES,
         Vulkan,
-        WebGPU
+        WebGPU,
+        Metal
     };
 
     // The fragment ABI remains straight RGBA. This selects destination alpha
@@ -688,6 +689,11 @@ namespace gcanvas
         std::size_t _active_path_paint_textures = 0;
         std::vector<Image*> _transient_path_paint_textures;
         std::size_t _transient_path_paint_texture_cursor = 0;
+
+    public:
+        // Consume the latest completed GPU duration without blocking. Unsupported
+        // backends and frames without an available sample leave the argument intact.
+        virtual bool take_gpu_time_ms(double&) noexcept { return false; }
     };
 } // namespace gcanvas
 

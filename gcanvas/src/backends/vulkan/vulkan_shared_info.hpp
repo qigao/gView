@@ -26,6 +26,7 @@ namespace gcanvas
 
         static VulkanSharedInfo* getInstance();
         static void retain(const std::vector<std::string>& required_extensions);
+        static void retain_owned_device();
         static void retain_external(VkInstance instance, VkPhysicalDevice physical_device,
                                     VkDevice device, std::uint32_t queue_family_index,
                                     std::uint32_t api_version);

@@ -46,6 +46,13 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
         _uploaded = true;
     }
 
+    void FontImplGl::abandon_atlas() noexcept
+    {
+        if (_texture_atlas)
+            static_cast<ImageImplGl*>(_texture_atlas.get())->_uploaded = false;
+        _uploaded = false;
+    }
+
     void FontImplGl::sync_atlas()
     {
         if (!_loaded)

@@ -179,6 +179,12 @@ jobs:
             "$installed/$env:SDK_TRIPLET/bin" >> $env:GITHUB_PATH
           }
 
+      - name: Compile and link the native Metal adapter
+        if: runner.os == 'macOS'
+        run: |
+          slate test --preset metal --filter gcanvas_backend_link
+          if ($LASTEXITCODE -ne 0) { throw 'Metal adapter link test failed' }
+
       - name: Build and run native gCanvas tests
         run: |
           $targets = @('gcanvas_core', 'gcanvas_vulkan', 'gcanvas_font_discovery')

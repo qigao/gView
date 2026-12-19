@@ -80,6 +80,14 @@ namespace gcanvas
         GCANVAS_API std::unique_ptr<Context> create_context(const CreateInfo& create_info);
         GCANVAS_API std::unique_ptr<Context> create_external_context(
             const ExternalCreateInfo& create_info);
+
+        class DeviceLease;
+        /// Keep the current gCanvas-owned Vulkan device between successive windows.
+        /// Acquire while a window context is live. Release the last copy on the
+        /// rendering thread. Does not retain any window, surface or swapchain.
+        /// Throws std::logic_error without an active owned Vulkan device.
+        [[nodiscard]] GCANVAS_API std::shared_ptr<DeviceLease> retain_device();
+#define GCANVAS_VULKAN_DEVICE_LEASE 1
     }
 }
 

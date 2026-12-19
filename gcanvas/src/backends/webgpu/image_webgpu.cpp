@@ -66,7 +66,8 @@ WebGpuImage::WebGpuImage(int width, int height, int components, const unsigned c
 }
 
 void WebGpuImage::upload(const wgpu::Device &device, const wgpu::BindGroupLayout &layout,
-                         std::uint32_t max_dimension)
+                         const wgpu::BindGroupLayout &primitive_layout, const wgpu::Buffer &globals,
+                         std::uint32_t max_dimension, bool replace)
 {
     const auto width = static_cast<std::uint32_t>(_width);
     const auto height = static_cast<std::uint32_t>(_height);
@@ -109,7 +110,7 @@ void WebGpuImage::upload(const wgpu::Device &device, const wgpu::BindGroupLayout
         h = next_height;
     }
 
-    if (!texture_)
+    if (!texture_ || replace)
     {
         wgpu::TextureDescriptor descriptor{};
         descriptor.size = {width, height, 1};
@@ -134,6 +135,25 @@ void WebGpuImage::upload(const wgpu::Device &device, const wgpu::BindGroupLayout
         bind_group.entryCount = 2;
         bind_group.entries = entries;
         binding_ = device.CreateBindGroup(&bind_group);
+        wgpu::BindGroupEntry slots[6]{};
+        for (unsigned i = 0; i < 6; ++i)
+        {
+            slots[i].binding = i;
+            if (i < 2)
+            {
+                slots[i].buffer = globals;
+                slots[i].offset = i * 256;
+                slots[i].size = i ? 32 : 48;
+            }
+            else if (i < 4)
+                slots[i].textureView = entries[0].textureView;
+            else
+                slots[i].sampler = entries[1].sampler;
+        }
+        bind_group.layout = primitive_layout;
+        bind_group.entryCount = 6;
+        bind_group.entries = slots;
+        primitive_binding_ = device.CreateBindGroup(&bind_group);
         texture_ = texture;
     }
 

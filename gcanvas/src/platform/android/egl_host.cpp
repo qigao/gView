@@ -14,6 +14,7 @@ namespace gcanvas::android
     {
         EGLDisplay display = EGL_NO_DISPLAY;
         EGLConfig config = nullptr;
+        bool context_lost = false;
         EGLContext context = EGL_NO_CONTEXT;
         EGLSurface fallback_surface = EGL_NO_SURFACE;
         EGLSurface window_surface = EGL_NO_SURFACE;
@@ -34,11 +35,11 @@ namespace gcanvas::android
                     "Android EGL host operations are confined to the creating thread");
         }
 
-        [[noreturn]] static void fail(const char* operation)
+        [[noreturn]] void fail(const char* operation, EGLint error = eglGetError())
         {
-            const EGLint error = eglGetError();
             if (error == EGL_CONTEXT_LOST)
             {
+                context_lost = true;
                 throw std::runtime_error(
                     std::string(operation) +
                     " failed with EGL_CONTEXT_LOST; destroy and recreate the gCanvas "
@@ -70,21 +71,27 @@ namespace gcanvas::android
             constexpr EGLint es3_bit = EGL_OPENGL_ES3_BIT_KHR;
 #endif
 
-            const EGLint config_attributes[] = {
-                EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
-                EGL_RENDERABLE_TYPE, es3_bit,
-                EGL_RED_SIZE, 8,
-                EGL_GREEN_SIZE, 8,
-                EGL_BLUE_SIZE, 8,
-                EGL_ALPHA_SIZE, 8,
-                EGL_STENCIL_SIZE, 8,
-                EGL_SAMPLE_BUFFERS, 1,
-                EGL_SAMPLES, 4,
-                EGL_NONE,
+            // Some GLES3 implementations expose stencil only without window MSAA.
+            // Preserve the window + fallback pbuffer contract in both cases.
+            const auto choose_config = [&](EGLint samples) {
+                const EGLint config_attributes[] = {
+                    EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
+                    EGL_RENDERABLE_TYPE, es3_bit,
+                    EGL_RED_SIZE, 8,
+                    EGL_GREEN_SIZE, 8,
+                    EGL_BLUE_SIZE, 8,
+                    EGL_ALPHA_SIZE, 8,
+                    EGL_STENCIL_SIZE, 8,
+                    EGL_SAMPLE_BUFFERS, samples > 0 ? 1 : 0,
+                    EGL_SAMPLES, samples,
+                    EGL_NONE,
+                };
+                EGLint count = 0;
+                if (eglChooseConfig(display, config_attributes, &config, 1, &count) != EGL_TRUE)
+                    fail("eglChooseConfig");
+                return count == 1;
             };
-            EGLint config_count = 0;
-            if (eglChooseConfig(display, config_attributes, &config, 1, &config_count) != EGL_TRUE ||
-                config_count != 1)
+            if (!choose_config(4) && !choose_config(0))
             {
                 throw std::runtime_error(
                     "Android EGL requires a GLES3 RGBA8/stencil8 window+pbuffer config");
@@ -120,6 +127,8 @@ namespace gcanvas::android
         void make_active_current()
         {
             require_owner_thread();
+            if (context_lost)
+                fail("eglMakeCurrent", EGL_CONTEXT_LOST);
             const EGLSurface surface =
                 window_surface != EGL_NO_SURFACE ? window_surface : fallback_surface;
             if (eglMakeCurrent(display, surface, surface, context) != EGL_TRUE)
@@ -158,9 +167,10 @@ namespace gcanvas::android
 
             if (eglMakeCurrent(display, new_surface, new_surface, context) != EGL_TRUE)
             {
+                const EGLint error = eglGetError();
                 eglDestroySurface(display, new_surface);
                 ANativeWindow_release(new_window);
-                fail("eglMakeCurrent(window)");
+                fail("eglMakeCurrent(window)", error);
             }
 
             EGLint new_width = 0;
@@ -210,7 +220,7 @@ namespace gcanvas::android
             if (display == EGL_NO_DISPLAY)
                 return;
 
-            if (context != EGL_NO_CONTEXT && fallback_surface != EGL_NO_SURFACE)
+            if (!context_lost && context != EGL_NO_CONTEXT && fallback_surface != EGL_NO_SURFACE)
                 eglMakeCurrent(display, fallback_surface, fallback_surface, context);
 
             if (window_surface != EGL_NO_SURFACE)
@@ -333,7 +343,7 @@ namespace gcanvas::android
         if (host->_impl->window_surface == EGL_NO_SURFACE)
             throw std::logic_error("Android EGL cannot swap without a window surface");
         if (eglSwapBuffers(host->_impl->display, host->_impl->window_surface) != EGL_TRUE)
-            Impl::fail("eglSwapBuffers");
+            host->_impl->fail("eglSwapBuffers");
     }
 
     void AndroidEglHost::set_swap_interval_callback(void* user_data, int interval)
@@ -342,7 +352,7 @@ namespace gcanvas::android
         host->_impl->require_owner_thread();
         host->_impl->make_active_current();
         if (eglSwapInterval(host->_impl->display, interval) != EGL_TRUE)
-            Impl::fail("eglSwapInterval");
+            host->_impl->fail("eglSwapInterval");
     }
 
     void AndroidEglHost::framebuffer_size_callback(void* user_data, int* width, int* height)

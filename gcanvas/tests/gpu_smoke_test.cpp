@@ -16,6 +16,7 @@ namespace
 #include "capture_pixel_cases.hpp"
 #endif
 #if defined(GCANVAS_TEST_VULKAN)
+#include "gcanvas/backends/vulkan.hpp"
 #include "vulkan_capture_pixel_cases.hpp"
 #endif
 
@@ -270,6 +271,14 @@ namespace
         if (image.pixels() != green ||
             !render_image_and_verify(*canvas, image, width, height, {0, 255, 0, 255}))
             check(false, "%s", (std::string("OpenGL image retry failed to commit both copies")).c_str());
+
+        // A failed make_current during teardown must abandon both the queued
+        // texture version and its replacement without terminating the process.
+        canvas->draw_image(0, 0, 1, 1, image);
+        image.update_data(red.data(), red.size());
+        host.reject_update = true;
+        canvas.reset();
+        check(!host.reject_update);
     }
 #endif
 
@@ -1176,11 +1185,31 @@ suite("gcanvas gpu smoke") {
 check(false, "unsatisfied scenario guard");
         }
 
+#if defined(GCANVAS_TEST_VULKAN)
+        std::shared_ptr<gcanvas::vulkan::DeviceLease> device;
+        if (backend == "vulkan")
+        {
+            bool rejected = false;
+            try
+            {
+                device = gcanvas::vulkan::retain_device();
+            }
+            catch (const std::logic_error&)
+            {
+                rejected = true;
+            }
+            check(rejected);
+        }
+#endif
         // Use a separate actual context so the existing resource-limit cases
         // retain their original texture budget.
         {
             auto coverage_window = gcanvas::Window::create(config);
             auto& coverage = coverage_window->create_context();
+#if defined(GCANVAS_TEST_VULKAN)
+            if (backend == "vulkan")
+                device = gcanvas::vulkan::retain_device();
+#endif
 #ifdef GCANVAS_TEST_OPENGL
             if (backend == "opengl")
                 verify_gl_sampler_lifetime(coverage);
@@ -1197,6 +1226,30 @@ check(false, "unsatisfied scenario guard");
 
         auto window = gcanvas::Window::create(config);
         gcanvas::Context& canvas = window->create_context();
+#if defined(GCANVAS_TEST_VULKAN)
+        // The new context now owns its reference independently of the lease.
+        device.reset();
+#endif
+        if (backend == "vulkan")
+        {
+            double ms = -1.0;
+            check(!canvas.take_gpu_time_ms(ms));
+            check(ms == -1.0);
+            int samples = 0;
+            for (int i = 0; i < 8; ++i)
+            {
+                canvas.fill_rect(0, 0, 16, 16);
+                canvas.draw_frame();
+                canvas.present_frame();
+                if (canvas.take_gpu_time_ms(ms))
+                {
+                    ++samples;
+                    check(std::isfinite(ms) && ms > 0.0);
+                    check(!canvas.take_gpu_time_ms(ms));
+                }
+            }
+            std::cout << "Vulkan asynchronous timestamp samples: " << samples << "/8\n";
+        }
         verify_rounded_fill_antialiasing(canvas, backend, canvas.get_width(), canvas.get_height());
         std::optional<gcanvas::resize_event> observed_resize;
         auto resize_subscription = window->subscribe_resize_listener(
@@ -1620,6 +1673,28 @@ check(false, "unsatisfied scenario guard");
 
         image_pixels = {241, 196, 15, 255, 241, 196, 15, 255, 241, 196, 15, 255, 241, 196, 15, 255};
         image.update_data(image_pixels.data(), image_pixels.size());
+        // Image updates must not retroactively affect earlier draws. Exercise
+        // both material bindings and the path sampler array in one submission.
+        canvas.draw_image(0, 0, 16, 16, image);
+        gcanvas::Path version_rect;
+        version_rect.rect(16, 0, 16, 16);
+        canvas.fill_path(version_rect, gcanvas::Paint::image_pattern(image, 16, 0, 16, 16));
+        const std::array<std::uint8_t, 16> green_pixels{
+            0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255};
+        image.update_data(green_pixels.data(), green_pixels.size());
+        canvas.draw_image(32, 0, 16, 16, image);
+        image.update_data(image_pixels.data(), image_pixels.size());
+        canvas.draw_image(48, 0, 16, 16, image);
+        canvas.draw_frame();
+        const auto versions = canvas.read_pixels();
+        for (int x : {8, 24, 40, 56})
+        {
+            const auto pixel = sample_logical_pixel(canvas, versions, backend, actual_width,
+                                                    actual_height, static_cast<float>(x), 8);
+            check(x == 40 ? pixel[0] < 10 && pixel[1] > 245 : pixel[0] > 230 && pixel[1] > 180,
+                  "%s image version mismatch at %d", backend.c_str(), x);
+        }
+        canvas.present_frame();
         if (!render_image_and_verify(canvas, image, actual_width, actual_height,
                                      gcanvas::color(241, 196, 15, 255)))
         {

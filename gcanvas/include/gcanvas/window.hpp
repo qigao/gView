@@ -111,6 +111,8 @@ namespace gcanvas
         Backend get_backend() const noexcept;
         bool is_running();
         bool get_vsync();
+        /// Current mode of the monitor with the largest window overlap, or zero if unknown.
+        int refresh_rate_hz();
         /// Returns the current logical canvas width, not framebuffer pixels.
         int get_width();
         /// Returns the current logical canvas height, not framebuffer pixels.

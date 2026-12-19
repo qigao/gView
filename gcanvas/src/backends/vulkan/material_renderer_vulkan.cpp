@@ -136,7 +136,8 @@ VkPipeline create_image_pipeline(VkDevice device, VkRenderPass render_pass,
     depth.stencilTestEnable = clipped ? VK_TRUE : VK_FALSE;
     depth.front.compareOp = VK_COMPARE_OP_EQUAL;
     depth.front.failOp = depth.front.depthFailOp = depth.front.passOp = VK_STENCIL_OP_KEEP;
-    depth.front.compareMask = depth.front.reference = 0x02;
+    depth.front.compareMask = depth.front.reference =
+        rhi::resolveStencilConfig(rhi::StencilPreset::TestClipBit, true).reference;
     depth.back = depth.front;
     const VkDynamicState states[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
@@ -830,20 +831,18 @@ void ContextImplVulkan::record_layer_frame(VkCommandBuffer command_buffer, VkFra
     };
 
     std::array<bool, layer_depth_limit> used{};
-    std::size_t first_sequence = 0;
+    std::size_t pass_index = 0;
     auto active_alpha = target_alpha_;
     bool capturing_local = false;
     begin_pass(layer_clear_pass_, framebuffer, clearValue, swapchainExtent);
     for (const auto& boundary : layer_boundaries_)
     {
-        // Boundaries are in paint order. Explicit terminal indices prevent
-        // a restored ancestor's old convex-mask records becoming draws.
-        record_draw_sequences(command_buffer, descriptor_set, first_sequence,
-                              boundary.sequence, boundary.instance, active_alpha,
-                              capturing_local ? &*local_layer_region_ : nullptr);
+        record_draw_pass(command_buffer, descriptor_set, packet_.passes[pass_index++],
+                         active_alpha, capturing_local ? &*local_layer_region_ : nullptr);
         vkCmdEndRenderPass(command_buffer);
         auto& target = frame.layer_targets[boundary.target];
-        if (boundary.begin)
+        const auto& next = packet_.passes[pass_index];
+        if (next.load_action == rhi::LoadAction::Clear)
         {
             if (used[boundary.target])
             {
@@ -890,20 +889,17 @@ void ContextImplVulkan::record_layer_frame(VkCommandBuffer command_buffer, VkFra
 
             // Parent color survives STORE/LOAD. Stencil is cleared and the
             // immediate parent's clip is reconstructed by the resumed sequence.
-            const VkFramebuffer parent_target = boundary.target == 0 ? framebuffer
-                : frame.layer_targets[boundary.target - 1U].framebuffer;
+            const VkFramebuffer parent_target = next.layer_depth == 0 ? framebuffer
+                : frame.layer_targets[next.layer_depth - 1U].framebuffer;
             active_alpha = boundary.target == 0 ? target_alpha_
                 : TargetAlphaMode::PremultipliedSourceOver;
             begin_pass(layer_resume_pass_, parent_target, clearValue,
                        boundary.target == 0 ? swapchainExtent : frame.layer_extent);
             capturing_local = false;
         }
-        first_sequence = boundary.sequence;
     }
 
-    record_draw_sequences(command_buffer, descriptor_set, first_sequence,
-                          draw_sequence_chain.size(), static_cast<std::uint32_t>(storage.size()),
-                          active_alpha);
+    record_draw_pass(command_buffer, descriptor_set, packet_.passes[pass_index], active_alpha);
     vkCmdEndRenderPass(command_buffer);
     if (!external_target_)
     {
@@ -1106,49 +1102,27 @@ void ContextImplVulkan::update_material_storage(frame_resources& frame)
     }
 }
 
-void ContextImplVulkan::record_plain_range(VkCommandBuffer command_buffer, VkDescriptorSet legacy_set,
-                                          std::uint32_t first, std::uint32_t end, bool clipped,
-                                          TargetAlphaMode mode)
+void ContextImplVulkan::record_material_batch(VkCommandBuffer command_buffer,
+                                               const rhi::DrawBatch& batch, bool clipped,
+                                               TargetAlphaMode mode)
 {
     auto& frame = frameResources[external_target_ ? 0U : currentFrame];
-    const auto& active = legacy_pipelines(mode);
-    const auto legacy = [&](std::uint32_t begin, std::uint32_t limit)
-    {
-        if (begin == limit) return;
-        vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-            pipelineLayout, 0, 1, &legacy_set, 0, nullptr);
-        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                           clipped ? active.clippedPipeline : active.pipeline);
-        vkCmdDrawIndexed(command_buffer, static_cast<std::uint32_t>(rect_indices.size()),
-                           limit - begin, 0, 0, begin);
-    };
-    auto draw = std::lower_bound(material_image_draws_.begin(), material_image_draws_.end(), first,
-        [](const material_image_draw& value, std::uint32_t index) { return value.instance_index < index; });
-    auto cursor = first;
-    for (; draw != material_image_draws_.end() && draw->instance_index < end; ++draw)
-    {
-        legacy(cursor, draw->instance_index);
-        auto& program = image_pipeline(*draw->shader, mode);
-        const VkPipeline composite = mode == target_alpha_
-            ? (clipped ? layer_clipped_pipeline_ : layer_pipeline_)
-            : (clipped ? layer_child_clipped_pipeline_ : layer_child_pipeline_);
-        const VkPipeline selected = draw->layer_composite
-            ? composite : (clipped ? program.clipped : program.regular);
-        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, selected);
-        const VkDescriptorSet sets[] = {frame.image_renderer_set,
-            frame.material_sets.at(draw->shader),
-            draw->layer_composite ? frame.layer_targets[draw->layer_target_index].texture_set
-                                  : frame.image_sets.at(draw->image)};
-        vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-            image_pipeline_layout_, 0, 3, sets, 1, &draw->parameter_offset);
-        vkCmdDrawIndexed(command_buffer, static_cast<std::uint32_t>(rect_indices.size()),
-                           1, 0, 0, draw->instance_index);
-        cursor = draw->instance_index + 1U;
-    }
-    legacy(cursor, end);
-    // Path-mask rendering following this range uses the existing legacy layout.
+    const auto& draw = material_image_draws_.at(batch.material_index - 1);
+    auto& program = image_pipeline(*draw.shader, mode);
+    const VkPipeline composite = mode == target_alpha_
+        ? (clipped ? layer_clipped_pipeline_ : layer_pipeline_)
+        : (clipped ? layer_child_clipped_pipeline_ : layer_child_pipeline_);
+    const VkPipeline selected = draw.layer_composite
+        ? composite : (clipped ? program.clipped : program.regular);
+    vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, selected);
+    const VkDescriptorSet sets[] = {frame.image_renderer_set,
+        frame.material_sets.at(draw.shader),
+        draw.layer_composite ? frame.layer_targets[draw.layer_target_index].texture_set
+                              : frame.image_sets.at(draw.image)};
     vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                             pipelineLayout, 0, 1, &legacy_set, 0, nullptr);
+        image_pipeline_layout_, 0, 3, sets, 1, &batch.uniform_byte_offset);
+    vkCmdDrawIndexed(command_buffer, static_cast<std::uint32_t>(rect_indices.size()),
+                       batch.instance_count, 0, 0, batch.first_instance);
 }
 
 void ContextImplVulkan::destroy_image_pipelines() noexcept

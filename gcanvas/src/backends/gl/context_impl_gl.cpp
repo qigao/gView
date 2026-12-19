@@ -1,4 +1,5 @@
 #include "context_impl_gl.hpp"
+#include "../../frontend/draw_list_builder.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,9 +27,8 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
 {
     namespace
     {
-        constexpr GLuint path_stencil_bit = 0x01U;
-        constexpr GLuint clip_stencil_bit = 0x02U;
-        constexpr GLuint shifted_path_stencil_bit = 0x04U;
+        constexpr GLuint clip_stencil_bit =
+            rhi::resolveStencilConfig(rhi::StencilPreset::TestClipBit, true).reference;
         constexpr float analytic_ellipse_fill_effect = 5.0f;
         constexpr float analytic_ellipse_stroke_effect = 6.0f;
 #if defined(GCANVAS_ENABLE_SHADER_RUNTIME)
@@ -274,13 +274,59 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
 
         void draw_uniform_range(ContextImplGl& context, int first, int count)
         {
-            while (count > 0)
+            if (count <= 0)
+                return;
+            frontend::emit_instances(first, count, context.MAX_UNIFORM_RECT_PER_BLOCK_COUNT,
+                [&](const rhi::DrawBatch& batch)
+                {
+                    upload_uniform_range(context, batch.first_instance, batch.instance_count);
+                    draw_uploaded_uniform_range(context, 0, batch.instance_count);
+                });
+        }
+
+        void submit_path(ContextImplGl& context, const frontend::PathDraw& path, bool clipped,
+                         int uploaded_first = -1)
+        {
+            glEnable(GL_STENCIL_TEST);
+            const auto action = [](rhi::StencilAction value) -> GLenum {
+                switch (value)
+                {
+                case rhi::StencilAction::Replace: return GL_REPLACE;
+                case rhi::StencilAction::Zero: return GL_ZERO;
+                case rhi::StencilAction::Invert: return GL_INVERT;
+                default: return GL_KEEP;
+                }
+            };
+            const auto submit = [&](const rhi::DrawBatch& batch)
             {
-                const int batch = std::min(count, context.MAX_UNIFORM_RECT_PER_BLOCK_COUNT);
-                upload_uniform_range(context, first, batch);
-                draw_uploaded_uniform_range(context, 0, batch);
-                first += batch;
-                count -= batch;
+                const auto key = rhi::PipelineKey::unpack(batch.pipeline);
+                const auto state = rhi::resolveStencilConfig(key.stencil_preset, key.clip_active);
+                const auto color = state.color_write_enable ? GL_TRUE : GL_FALSE;
+                glColorMask(color, color, color, color);
+                glStencilMask(state.write_mask);
+                const auto compare = state.compare_op == rhi::CompareOp::Equal ? GL_EQUAL
+                    : state.compare_op == rhi::CompareOp::NotEqual ? GL_NOTEQUAL : GL_ALWAYS;
+                glStencilFunc(compare, state.reference, state.compare_mask);
+                glStencilOp(action(state.fail_op), GL_KEEP, action(state.pass_op));
+                if (uploaded_first >= 0)
+                    draw_uploaded_uniform_range(context, static_cast<int>(batch.first_instance) - uploaded_first,
+                                                batch.instance_count);
+                else
+                    draw_uniform_range(context, batch.first_instance, batch.instance_count);
+            };
+            frontend::emit_path(path, frontend::SampleStorage::Expanded, clipped,
+                                [](std::uint32_t) { return frontend::SampleOffset{}; }, submit);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            if (clipped)
+            {
+                glStencilMask(0);
+                glStencilFunc(GL_EQUAL, static_cast<GLint>(clip_stencil_bit), clip_stencil_bit);
+                glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+            }
+            else
+            {
+                glStencilMask(0xff);
+                glDisable(GL_STENCIL_TEST);
             }
         }
     }
@@ -1375,6 +1421,69 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
         current_color_call_cnt = 0;
     }
 
+    void ContextImplGl::create_primitive_programs()
+    {
+#if defined(GCANVAS_GL_GLES)
+        // The Android emulator's SwiftShader translator drops instanced SDF fills.
+        const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+        use_uniform_rects_ = renderer && std::string_view(renderer).find("SwiftShader") != std::string_view::npos;
+#endif
+        for (int kind = 0; kind < 2; ++kind)
+        {
+            const auto& asset = shader_asset(kind ? glyph_ : analytic_);
+            auto& program = primitive_programs_[kind];
+#if defined(GCANVAS_GL_GLES)
+            program = link_shader_program(asset.essl300_vert, asset.essl300_frag);
+#else
+            program = link_shader_program(asset.glsl410_vert, asset.glsl410_frag);
+#endif
+            bind_uniform_block(program, "PassGlobals_std140", 0);
+            if (!kind)
+                bind_uniform_block(program, "AnalyticBatchParams_std140", 1);
+        }
+        // SPIRV-Cross may emit a second combined sampler for textureSize.
+        atlas_locations_[0] = glGetUniformLocation(primitive_programs_[1],
+            "SPIRV_Cross_Combinedu_msdf_atlasu_msdf_samp");
+        atlas_locations_[1] = glGetUniformLocation(primitive_programs_[1],
+            "SPIRV_Cross_Combinedu_msdf_atlasSPIRV_Cross_DummySampler");
+        glGenBuffers(3, primitive_buffers_);
+        glGenVertexArrays(1, &primitive_vao_);
+        glBindBuffer(GL_UNIFORM_BUFFER, primitive_buffers_[1]);
+        const frontend::AnalyticParams params{};
+        glBufferData(GL_UNIFORM_BUFFER, sizeof(params), &params, GL_STATIC_DRAW);
+    }
+
+    void ContextImplGl::draw_primitive(const rhi::DrawBatch& batch,
+                                       const rhi::UnpackedPipelineKey& key)
+    {
+        const bool text = key.vertex_layout == rhi::VertexLayout::MsdfGlyphVertex;
+        glUseProgram(primitive_programs_[text]);
+        glBindBufferBase(GL_UNIFORM_BUFFER, 0, primitive_buffers_[0]);
+        glBindBufferBase(GL_UNIFORM_BUFFER, 1, primitive_buffers_[1]);
+        glBindBuffer(GL_ARRAY_BUFFER, primitive_buffers_[2]);
+        glBindVertexArray(primitive_vao_);
+        const auto stride = text ? sizeof(frontend::GlyphVertex) : sizeof(frontend::AnalyticInstance);
+        for (GLuint attr = 0; attr < (text ? 5U : 6U); ++attr)
+        {
+            const auto offset = static_cast<std::uintptr_t>(batch.vertex_byte_offset) + attr * 16;
+            glEnableVertexAttribArray(attr);
+            glVertexAttribPointer(attr, 4, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(stride),
+                                  reinterpret_cast<const void*>(offset));
+            glVertexAttribDivisor(attr, text ? 0 : 1);
+        }
+        if (text)
+        {
+            glDisableVertexAttribArray(5);
+            for (auto location : atlas_locations_)
+                if (location >= 0) glUniform1i(location, batch.texture_binding - 1);
+            glDrawArrays(GL_TRIANGLES, 0, 6 * batch.instance_count);
+        }
+        else
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, batch.instance_count);
+        glUseProgram(shaderProgram);
+        glBindBufferBase(GL_UNIFORM_BUFFER, renderer_uniform_binding, storageBuffer);
+    }
+
     void ContextImplGl::draw_frame()
     {
 #if defined(GCANVAS_ENABLE_SHADER_RUNTIME)
@@ -1397,10 +1506,72 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
             return;
         if (impl->storage.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
             throw std::length_error("OpenGL draw storage index limit reached");
+        primitives_.reset(_width, _height);
+        frame_graph_.reset();
+        std::size_t depth = 0;
+        std::array<bool, layer_depth_limit + 1> clips{};
+        for (std::size_t i = 0; i < draw_call_indices.size(); ++i)
+        {
+            const auto& call = draw_call_indices[i];
+            if (call.type == LAYER_BEGIN)
+            {
+                frame_graph_.begin_pass(static_cast<std::uint32_t>(depth + 1),
+                                        rhi::LoadAction::Clear, clips[depth]);
+                clips[++depth] = false;
+            }
+            else if (call.type == LAYER_END)
+            {
+                --depth;
+                frame_graph_.begin_pass(static_cast<std::uint32_t>(depth),
+                                        rhi::LoadAction::Load, clips[depth]);
+            }
+            else if (call.type == CONVEX_MASK)
+                clips[depth] = true;
+            else if (call.type == SCISSOR_CLEAR || call.type == SCISSOR)
+                clips[depth] = false;
+            rhi::DrawBatch batch;
+            batch.command_index = static_cast<std::uint32_t>(i);
+            batch.first_instance = call.instance_index;
+            rhi::UnpackedPipelineKey key;
+            key.clip_active = clips[depth];
+            key.blend_mode = depth || capture ? rhi::BlendMode::StraightOverPremul
+                                              : rhi::BlendMode::StraightOverCanvasAdditive;
+            batch.pipeline = rhi::PipelineKey::pack(key);
+            if (call.type != COLOR)
+            {
+                frame_graph_.append(batch);
+                continue;
+            }
+            const auto limit = i + 1 < draw_call_indices.size()
+                ? draw_call_indices[i + 1].instance_index : static_cast<int>(storage.size());
+            batch.instance_count = limit - call.instance_index;
+            primitives_.pack_native(storage.data(), batch, analytic_, glyph_,
+                [&](const rhi::DrawBatch& part) { frame_graph_.append(part); });
+        }
+        auto packet = frame_graph_.finish({reinterpret_cast<const std::uint8_t*>(storage.data()),
+                                           storage.size() * sizeof(uniform_rect)});
+        packet.primitive_bytes = primitives_.bytes();
+        submit(*this, packet);
+    }
+
+    void ContextImplGl::encode_packet(const rhi::FramePacket& packet, rhi::SurfaceTarget& surface)
+    {
+        auto* impl = this;
+        const bool capture = _target_alpha == TargetAlphaMode::PremultipliedSourceOver;
+        const bool has_layers = packet.passes.size() > 1;
         if (_host.make_current != nullptr)
             _host.make_current(_host.user_data);
         if (capture)
             validate_capture_target();
+        if (!packet.primitive_bytes.empty())
+        {
+            const frontend::PassGlobals globals(surface.width(), surface.height(), true);
+            glBindBuffer(GL_UNIFORM_BUFFER, primitive_buffers_[0]);
+            glBufferData(GL_UNIFORM_BUFFER, sizeof(globals), &globals, GL_STREAM_DRAW);
+            glBindBuffer(GL_ARRAY_BUFFER, primitive_buffers_[2]);
+            glBufferData(GL_ARRAY_BUFFER, packet.primitive_bytes.size(),
+                         packet.primitive_bytes.data(), GL_STREAM_DRAW);
+        }
 
         GLint parent_draw_framebuffer = 0, parent_read_framebuffer = 0;
         if (has_layers)
@@ -1483,8 +1654,10 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
 #if defined(GCANVAS_ENABLE_SHADER_RUNTIME)
         bool material_state_active = false;
 #endif
-        for (int i = 0; i < impl->draw_call_indices.size(); ++i)
+        for (const auto& pass : packet.passes)
+        for (const auto& command : pass.batches)
         {
+            const int i = static_cast<int>(command.command_index);
 #if defined(GCANVAS_ENABLE_SHADER_RUNTIME)
             if (impl->draw_call_indices[i].type == ContextImplGl::MATERIAL_IMAGE)
             {
@@ -1636,21 +1809,12 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
             }
             if (impl->draw_call_indices[i].type == ContextImplGl::draw_call_type::COLOR)
             {
-                // std::cout << i + 1 << " CALL TYPE: COLOR\n";
-                int batch_length = static_cast<int>(impl->storage.size()) -
-                                   impl->draw_call_indices[i].instance_index;
-                if (impl->draw_call_indices.size() > i + 1)
-                {
-                    batch_length = impl->draw_call_indices[i + 1].instance_index -
-                                   impl->draw_call_indices[i].instance_index;
-                }
-                // std::cout << "\tSTART: " << impl->draw_call_indices[i].instance_index << "
-                // batch_length: " << batch_length << "\n";
-
-                // impl->update_uniform_buffer();
-
-                draw_uniform_range(*impl, impl->draw_call_indices[i].instance_index,
-                                   batch_length);
+                const auto key = rhi::PipelineKey::unpack(command.pipeline);
+                if (key.shader.generation &&
+                    !(use_uniform_rects_ && key.vertex_layout == rhi::VertexLayout::AnalyticInstance))
+                    draw_primitive(command, key);
+                else
+                    draw_uniform_range(*impl, command.first_instance, command.instance_count);
             }
             else if (impl->draw_call_indices[i].type == ContextImplGl::draw_call_type::PATH)
             {
@@ -1683,163 +1847,29 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
                     }
                     upload_uniform_range(*impl, uploaded_path_first, upload_count);
                 }
-                glEnable(GL_STENCIL_TEST);
-                glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                glStencilMask(path_stencil_bit);
-                glStencilFunc(GL_ALWAYS, 1, path_stencil_bit);
-                glStencilOp(GL_KEEP, GL_KEEP, path.even_odd ? GL_INVERT : GL_REPLACE);
-                if (path_fits_upload)
-                    draw_uploaded_uniform_range(*impl, path.instance_index - uploaded_path_first,
-                                                path.mask_count);
-                else
-                    draw_uniform_range(*impl, path.instance_index, path.mask_count);
-
-                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                glStencilMask(0x00);
-                const GLuint stencil_mask =
-                    path_stencil_bit | (convex_mask_active ? clip_stencil_bit : 0U);
-                glStencilFunc(GL_EQUAL, static_cast<GLint>(stencil_mask), stencil_mask);
-                glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-                if (path_fits_upload)
-                    draw_uploaded_uniform_range(
-                        *impl, path.instance_index + path.mask_count - uploaded_path_first, 1);
-                else
-                    draw_uniform_range(*impl, path.instance_index + path.mask_count, 1);
-
-                glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                glStencilMask(path_stencil_bit);
-                glClear(GL_STENCIL_BUFFER_BIT);
-                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                if (convex_mask_active)
-                {
-                    glStencilMask(0x00);
-                    glStencilFunc(GL_EQUAL, static_cast<GLint>(clip_stencil_bit),
-                                  clip_stencil_bit);
-                    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-                }
-                else
-                {
-                    glStencilMask(0xff);
-                    glDisable(GL_STENCIL_TEST);
-                }
+                submit_path(*impl, {static_cast<std::uint32_t>(path.instance_index),
+                                    static_cast<std::uint32_t>(path.mask_count), path.even_odd},
+                            convex_mask_active, path_fits_upload ? uploaded_path_first : -1);
             }
-            else if (impl->draw_call_indices[i].type ==
-                     ContextImplGl::draw_call_type::PATH_ERODE)
+            else if (impl->draw_call_indices[i].type == ContextImplGl::draw_call_type::PATH_ERODE)
             {
-                const ContextImplGl::path_erode_draw& path =
-                    impl->path_erode_draws[impl->draw_call_indices[i].path_index];
-                glEnable(GL_STENCIL_TEST);
-                int sample_instance = path.instance_index;
-                for (int sample = 0; sample < path.sample_count; ++sample)
-                {
-                    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                    glStencilMask(path_stencil_bit);
-                    glStencilFunc(GL_ALWAYS, static_cast<GLint>(path_stencil_bit),
-                                  path_stencil_bit);
-                    glStencilOp(GL_KEEP, GL_KEEP, path.even_odd ? GL_INVERT : GL_REPLACE);
-                    draw_uniform_range(*impl, sample_instance, path.base_mask_count);
-
-                    glStencilFunc(GL_ALWAYS, 0, path_stencil_bit);
-                    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-                    draw_uniform_range(*impl, sample_instance + path.base_mask_count,
-                                       path.erosion_mask_count);
-
-                    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                    glStencilMask(0x00);
-                    const GLuint stencil_mask =
-                        path_stencil_bit | (convex_mask_active ? clip_stencil_bit : 0U);
-                    glStencilFunc(GL_EQUAL, static_cast<GLint>(stencil_mask), stencil_mask);
-                    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-                    draw_uniform_range(*impl,
-                                       sample_instance + path.base_mask_count +
-                                           path.erosion_mask_count,
-                                       1);
-
-                    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                    glStencilMask(path_stencil_bit);
-                    glClear(GL_STENCIL_BUFFER_BIT);
-                    sample_instance +=
-                        path.base_mask_count + path.erosion_mask_count + 1;
-                }
-                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                if (convex_mask_active)
-                {
-                    glStencilMask(0x00);
-                    glStencilFunc(GL_EQUAL, static_cast<GLint>(clip_stencil_bit),
-                                  clip_stencil_bit);
-                    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-                }
-                else
-                {
-                    glStencilMask(0xff);
-                    glDisable(GL_STENCIL_TEST);
-                }
+                const auto& path = impl->path_erode_draws[impl->draw_call_indices[i].path_index];
+                frontend::PathDraw draw{static_cast<std::uint32_t>(path.instance_index),
+                                        static_cast<std::uint32_t>(path.base_mask_count), path.even_odd};
+                draw.erosion_mask_count = path.erosion_mask_count;
+                draw.erosion_sample_count = path.sample_count;
+                submit_path(*impl, draw, convex_mask_active);
             }
-            else if (impl->draw_call_indices[i].type ==
-                     ContextImplGl::draw_call_type::PATH_INSET)
+            else if (impl->draw_call_indices[i].type == ContextImplGl::draw_call_type::PATH_INSET)
             {
-                const ContextImplGl::path_inset_draw& path =
-                    impl->path_inset_draws[impl->draw_call_indices[i].path_index];
-                glEnable(GL_STENCIL_TEST);
-                glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                glStencilMask(path_stencil_bit);
-                glStencilFunc(GL_ALWAYS, static_cast<GLint>(path_stencil_bit),
-                              path_stencil_bit);
-                glStencilOp(GL_KEEP, GL_KEEP,
-                            path.original_even_odd ? GL_INVERT : GL_REPLACE);
-                draw_uniform_range(*impl, path.instance_index, path.original_mask_count);
-
-                int sample_instance = path.instance_index + path.original_mask_count;
-                for (int sample = 0; sample < path.sample_count; ++sample)
-                {
-                    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                    glStencilMask(shifted_path_stencil_bit);
-                    glStencilFunc(GL_ALWAYS, static_cast<GLint>(shifted_path_stencil_bit),
-                                  shifted_path_stencil_bit);
-                    glStencilOp(GL_KEEP, GL_KEEP,
-                                path.shifted_even_odd ? GL_INVERT : GL_REPLACE);
-                    draw_uniform_range(*impl, sample_instance, path.shifted_base_count);
-                    if (path.shifted_extra_count > 0)
-                    {
-                        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-                        draw_uniform_range(*impl, sample_instance + path.shifted_base_count,
-                                           path.shifted_extra_count);
-                    }
-
-                    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                    glStencilMask(0x00);
-                    const GLuint compare_mask = path_stencil_bit |
-                        shifted_path_stencil_bit |
-                        (convex_mask_active ? clip_stencil_bit : 0U);
-                    const GLuint reference = path_stencil_bit |
-                        (convex_mask_active ? clip_stencil_bit : 0U);
-                    glStencilFunc(GL_EQUAL, static_cast<GLint>(reference), compare_mask);
-                    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-                    const int shifted_mask_count =
-                        path.shifted_base_count + path.shifted_extra_count;
-                    draw_uniform_range(*impl, sample_instance + shifted_mask_count, 1);
-
-                    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                    glStencilMask(shifted_path_stencil_bit);
-                    glClear(GL_STENCIL_BUFFER_BIT);
-                    sample_instance += shifted_mask_count + 1;
-                }
-
-                glStencilMask(path_stencil_bit | shifted_path_stencil_bit);
-                glClear(GL_STENCIL_BUFFER_BIT);
-                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                if (convex_mask_active)
-                {
-                    glStencilMask(0x00);
-                    glStencilFunc(GL_EQUAL, static_cast<GLint>(clip_stencil_bit),
-                                  clip_stencil_bit);
-                    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-                }
-                else
-                {
-                    glStencilMask(0xff);
-                    glDisable(GL_STENCIL_TEST);
-                }
+                const auto& path = impl->path_inset_draws[impl->draw_call_indices[i].path_index];
+                frontend::PathDraw draw{static_cast<std::uint32_t>(path.instance_index),
+                                        static_cast<std::uint32_t>(path.original_mask_count), path.original_even_odd};
+                draw.inset_sample_count = path.sample_count;
+                draw.shifted_base_count = path.shifted_base_count;
+                draw.shifted_extra_count = path.shifted_extra_count;
+                draw.shifted_even_odd = path.shifted_even_odd;
+                submit_path(*impl, draw, convex_mask_active);
             }
             else if (impl->draw_call_indices[i].type == ContextImplGl::draw_call_type::SCISSOR)
             {
@@ -2112,8 +2142,38 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
     {
         if (_host.make_current != nullptr)
             _host.make_current(_host.user_data);
-        ImageImplGl* img = (ImageImplGl*)image;   
-        img->upload_update();
+        auto* img = static_cast<ImageImplGl*>(image);
+        bool sampled = std::any_of(texture_batches.begin(), texture_batches.end(),
+                                   [img](const texture_batch& batch) {
+                                       const auto end = batch.images.begin() + batch.count;
+                                       return std::find(batch.images.begin(), end, img) != end;
+                                   });
+#ifdef GCANVAS_ENABLE_SHADER_RUNTIME
+        sampled |= std::any_of(image_material_draws.begin(), image_material_draws.end(),
+                               [img](const auto& draw) { return draw.image == img; });
+#endif
+        if (!sampled)
+        {
+            img->upload_update();
+            return;
+        }
+
+        // Keep all preceding draws on the original texture. Publish the new
+        // name only after both the upload and ownership transfer succeeded.
+        auto replacement = std::make_unique<ImageImplGl>(
+            img->get_width(), img->get_height(), img->get_channels(), img->pixels().data(),
+            img->pixels().size(), img->config());
+        replacement->upload();
+        image_versions_.push_back(std::move(replacement));
+        auto* previous = image_versions_.back().get();
+        std::swap(previous->_image, img->_image);
+        for (auto& batch : texture_batches)
+            std::replace(batch.images.begin(), batch.images.begin() + batch.count, img, previous);
+#ifdef GCANVAS_ENABLE_SHADER_RUNTIME
+        for (auto& draw : image_material_draws)
+            if (draw.image == img)
+                draw.image = previous;
+#endif
     }
 
     void ContextImplGl::prepare()
@@ -2543,6 +2603,7 @@ namespace GCANVAS_GL_PROFILE_NAMESPACE
 #endif
         storage.clear();
         texture_batches.clear();
+        image_versions_.clear();
         draw_call_indices.clear();
         path_draws.clear();
         path_erode_draws.clear();
@@ -2990,9 +3051,14 @@ void main() {
     void ContextImplGl::initialize_resources()
     {
         const std::uint8_t buffer[4] = {0, 0, 0, 0};
-        dummy =
-            std::make_unique<ImageImplGl>(1, 1, 4, buffer, sizeof(buffer), ImageConfig{});
-        dummy->upload();
+        GLint size = 0, alignment = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &size);
+        glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
+        device_limits_.max_texture_size = size;
+        device_limits_.uniform_offset_alignment = alignment;
+        device_limits_.frame_slots = 1;
+        fallback_ = createTexture({}, buffer);
+        create_primitive_programs();
     }
 
     void ContextImplGl::update_viewport(uint32_t width, uint32_t height)
@@ -3079,14 +3145,41 @@ void main() {
         cleanup();
     }
 
+    void ContextImplGl::notifyContextLost() noexcept
+    {
+        if (!shared_retained_)
+            return;
+        // GL names are scoped to the lost context. Never delete them on a
+        // different current context, including from image and atlas destructors.
+        for (auto& image : _owned_images)
+            static_cast<ImageImplGl*>(image.get())->_uploaded = false;
+        for (auto& font : _owned_fonts)
+            static_cast<FontImplGl*>(font.get())->abandon_atlas();
+        for (auto& image : image_versions_)
+            image->_uploaded = false;
+        rhi::PacketDevice<ImageImplGl>::notifyContextLost();
+        clear_draw_queue();
+        release_owned_resources();
+        shared_retained_ = false;
+        _runtime->release();
+    }
+
     void ContextImplGl::cleanup() noexcept
     {
         if (!shared_retained_)
         {
             return;
         }
-        if (_host.make_current != nullptr)
-            _host.make_current(_host.user_data);
+        try
+        {
+            if (_host.make_current != nullptr)
+                _host.make_current(_host.user_data);
+        }
+        catch (...)
+        {
+            notifyContextLost();
+            return;
+        }
         clear_draw_queue();
         release_layer_target();
 #if defined(GCANVAS_ENABLE_SHADER_RUNTIME)
@@ -3102,7 +3195,11 @@ void main() {
         shader_resources.reset();
 #endif
         release_owned_resources();
-        dummy.reset();
+        release_packet_textures();
+        glDeleteBuffers(3, primitive_buffers_);
+        glDeleteVertexArrays(1, &primitive_vao_);
+        for (auto program : primitive_programs_)
+            if (program) glDeleteProgram(program);
         if (vertex_array_object != 0)
             glDeleteVertexArrays(1, &vertex_array_object);
         if (vertex_buffer != 0)

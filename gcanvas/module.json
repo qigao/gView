@@ -82,6 +82,28 @@
       "public": { "deps": ["gcanvas_opengles"] },
       "private": { "libs": ["android", "EGL"] }
     },
+    "gcanvas_metal": {
+      "kind": "static",
+      "install": { "packageDeps": true },
+      "when": { "os": ["macos", "ios"], "config": ["release", "sdk"], "features": ["metal"] },
+      "sources": { "files": [
+        "src/backends/metal/context_metal.cpp",
+        "src/backends/metal/metal_device.cpp"
+      ] },
+      "public": {
+        "deps": ["gcanvas_core"],
+        "linkFlags": ["-Wl,-framework,Metal", "-Wl,-framework,QuartzCore", "-Wl,-framework,Foundation"]
+      },
+      "private": {
+        "flags": ["-x", "objective-c++", "-fobjc-arc"],
+        "includeDirs": ["src"],
+        "deps": ["gcanvas_stb"]
+      },
+      "variants": [{
+        "when": { "features": ["shader"] },
+        "private": { "deps": ["gcanvas_shader_model"] }
+      }]
+    },
     "gcanvas_vulkan": {
       "kind": "static",
       "install": { "packageDeps": true },
@@ -143,6 +165,11 @@
           "private": { "defines": { "GCANVAS_HAS_X11": "1" }, "libs": ["X11", "xkbcommon"] }
         },
         {
+          "when": { "os": "macos", "features": ["metal"] },
+          "public": { "deps": ["gcanvas_metal"] },
+          "private": { "defines": { "GCANVAS_HAS_METAL": "1" } }
+        },
+        {
           "when": { "features": ["opengl"] },
           "public": { "deps": ["gcanvas_opengl"] },
           "private": { "defines": { "GCANVAS_HAS_OPENGL": "1" } }
@@ -171,6 +198,10 @@
         {
           "when": { "config": ["release", "sdk"], "features": ["vulkan"] },
           "public": { "deps": ["gcanvas_vulkan"] }
+        },
+        {
+          "when": { "os": ["macos", "ios"], "features": ["metal"] },
+          "public": { "deps": ["gcanvas_metal"] }
         },
         {
           "when": { "config": ["release", "sdk"], "features": ["svg"] },

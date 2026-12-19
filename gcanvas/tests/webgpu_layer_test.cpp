@@ -94,6 +94,12 @@ bool test(double, void *userdata)
         canvas->set_fill_color(color(255, 255, 255));
         canvas->fill_rect(45, 30, 20, 9);
         canvas->end_layer();
+        const std::array<unsigned char, 4> red{255, 0, 0, 255};
+        const std::array<unsigned char, 4> green{0, 255, 0, 255};
+        auto &image = canvas->create_image(1, 1, 4, red.data(), red.size());
+        canvas->draw_image(0, 29, 10, 10, image);
+        image.update_data(green.data(), green.size());
+        canvas->draw_image(10, 29, 10, 10, image);
         canvas->draw_frame();
         read_pixels_async(*canvas, [](gcanvas::webgpu::PixelReadback result) {
             try
@@ -109,6 +115,8 @@ bool test(double, void *userdata)
                 check_pixel(result, 30, 8, {0, 0, 255, 255});
                 check_pixel(result, 33, 8, {0, 0, 0, 0});
                 check_pixel(result, 56, 38, {64, 64, 64, 64});
+                check_pixel(result, 5, 34, {255, 0, 0, 255});
+                check_pixel(result, 15, 34, {0, 255, 0, 255});
                 report("ready", "WebGPU layer and readback tests passed");
             }
             catch (const std::exception &error)
